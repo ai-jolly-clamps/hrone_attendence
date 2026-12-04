@@ -1,0 +1,248 @@
+2026-11-28 12:24:55,345 | INFO | Starting day shift report for 2026-11-28 (2026-11-28 06:30:00 to 2026-11-28 15:00:00)
+2026-11-28 12:24:55,957 | INFO | Unique EmpCodes fetched from SQL: 813
+2026-11-28 12:24:56,796 | INFO | Saved 813 EmpCodes to attendance_data\original\day_attendence_20261128.xlsx
+2026-11-28 12:24:56,862 | INFO | Saved 813 EmpCodes to attendance_data\permanent\day_attendence.xlsx
+2026-11-28 12:24:56,863 | INFO | Created permanent first-day reference: attendance_data\permanent\day_attendence.xlsx
+2026-11-28 12:24:56,922 | INFO | Saved 813 EmpCodes to attendance_data\filtered\day_filter_20261128.xlsx
+2026-11-28 12:24:57,660 | INFO | Report saved: atendence count\day_shift_attendance_20261128.xlsx | day shift | 2026-11-28 06:30:00 to 2026-11-28 15:00:00
+2026-11-28 12:25:01,469 | INFO | Email sent to: ai.jollyclamps@gmail.com | CC: ai.jollyclamps@gmail.com
+2026-11-28 12:25:01,471 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261128.xlsx | Filtered=attendance_data\filtered\day_filter_20261128.xlsx | Report=atendence count\day_shift_attendance_20261128.xlsx
+2026-11-28 13:00:59,759 | INFO | Starting day shift report for 2026-11-28 (2026-11-28 06:30:00 to 2026-11-28 15:00:00)
+2026-11-28 13:01:00,263 | INFO | Unique EmpCodes fetched from SQL: 813
+2026-11-28 13:01:00,264 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 574, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 538, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261128.xlsx. No existing date-wise file was overwritten.
+2026-11-28 13:01:21,370 | INFO | Starting day shift report for 2026-11-28 (2026-11-28 06:30:00 to 2026-11-28 15:00:00)
+2026-11-28 13:01:21,524 | INFO | Unique EmpCodes fetched from SQL: 813
+2026-11-28 13:01:21,525 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 574, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 538, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261128.xlsx. No existing date-wise file was overwritten.
+2026-11-28 13:01:31,399 | INFO | Starting day shift report for 2026-11-28 (2026-11-28 06:30:00 to 2026-11-28 15:00:00)
+2026-11-28 13:01:31,846 | INFO | Unique EmpCodes fetched from SQL: 813
+2026-11-28 13:01:31,847 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 574, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 538, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261128.xlsx. No existing date-wise file was overwritten.
+2026-11-28 13:02:00,552 | INFO | Starting day shift report for 2026-11-28 (2026-11-28 06:30:00 to 2026-11-28 15:00:00)
+2026-11-28 13:02:00,689 | INFO | Unique EmpCodes fetched from SQL: 813
+2026-11-28 13:02:01,634 | INFO | Saved 813 EmpCodes to attendance_data\original\day_attendence_20261128.xlsx
+2026-11-28 13:02:01,747 | INFO | Saved 813 EmpCodes to attendance_data\permanent\day_attendence.xlsx
+2026-11-28 13:02:01,748 | INFO | Created permanent first-day reference: attendance_data\permanent\day_attendence.xlsx
+2026-11-28 13:02:01,862 | INFO | Saved 813 EmpCodes to attendance_data\filtered\day_filter_20261128.xlsx
+2026-11-28 13:02:02,721 | INFO | Report saved: atendence count\day_shift_attendance_20261128.xlsx | day shift | 2026-11-28 06:30:00 to 2026-11-28 15:00:00
+2026-11-28 13:02:06,905 | INFO | Email sent to: ai.jollyclamps@gmail.com | CC: ai.jollyclamps@gmail.com
+2026-11-28 13:02:06,907 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261128.xlsx | Filtered=attendance_data\filtered\day_filter_20261128.xlsx | Report=atendence count\day_shift_attendance_20261128.xlsx
+2026-11-30 09:52:59,476 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 09:52:59,905 | INFO | Unique EmpCodes fetched from SQL: 672
+2026-11-30 09:53:00,968 | INFO | Saved 672 EmpCodes to attendance_data\original\day_attendence_20261130.xlsx
+2026-11-30 09:53:01,054 | INFO | Saved 672 EmpCodes to attendance_data\permanent\day_attendence.xlsx
+2026-11-30 09:53:01,054 | INFO | Created permanent first-day reference: attendance_data\permanent\day_attendence.xlsx
+2026-11-30 09:53:01,125 | INFO | Saved 672 EmpCodes to attendance_data\filtered\day_filter_20261130.xlsx
+2026-11-30 09:53:01,897 | INFO | Report saved: atendence count\day_shift_attendance_20261130.xlsx | day shift | 2026-11-30 06:30:00 to 2026-11-30 15:00:00
+2026-11-30 09:53:06,318 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-11-30 09:53:06,320 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261130.xlsx | Filtered=attendance_data\filtered\day_filter_20261130.xlsx | Report=atendence count\day_shift_attendance_20261130.xlsx
+2026-11-30 10:30:12,296 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 10:30:12,869 | INFO | Unique EmpCodes fetched from SQL: 685
+2026-11-30 10:30:12,870 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 570, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 534, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261130.xlsx. No existing date-wise file was overwritten.
+2026-11-30 10:32:50,652 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 10:32:51,213 | INFO | Unique EmpCodes fetched from SQL: 685
+2026-11-30 10:32:51,213 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 570, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 534, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261130.xlsx. No existing date-wise file was overwritten.
+2026-11-30 10:32:52,514 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 10:32:52,677 | INFO | Unique EmpCodes fetched from SQL: 685
+2026-11-30 10:32:52,678 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 570, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 534, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261130.xlsx. No existing date-wise file was overwritten.
+2026-11-30 10:33:12,448 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 10:33:12,600 | INFO | Unique EmpCodes fetched from SQL: 685
+2026-11-30 10:33:12,601 | ERROR | Attendance report process failed.
+Traceback (most recent call last):
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 570, in <module>
+    main()
+    ~~~~^^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 534, in main
+    filtered_codes, original_path, filtered_path = calculate_filtered_attendance(
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        args.shift, shift_date, original_codes
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "E:\vaidehi\hrone_attendence\attendance_report.py", line 231, in calculate_filtered_attendance
+    raise FileExistsError(
+    ...<2 lines>...
+    )
+FileExistsError: Original attendance file already exists: attendance_data\original\day_attendence_20261130.xlsx. No existing date-wise file was overwritten.
+2026-11-30 10:48:23,033 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 10:48:23,636 | INFO | Unique EmpCodes fetched from SQL: 685
+2026-11-30 10:48:24,444 | INFO | Saved 685 EmpCodes to attendance_data\original\day_attendence_20261130.xlsx
+2026-11-30 10:48:24,517 | INFO | Saved 685 EmpCodes to attendance_data\permanent\day_attendence.xlsx
+2026-11-30 10:48:24,517 | INFO | Created permanent first-day reference: attendance_data\permanent\day_attendence.xlsx
+2026-11-30 10:48:24,594 | INFO | Saved 685 EmpCodes to attendance_data\filtered\day_filter_20261130.xlsx
+2026-11-30 10:48:25,367 | INFO | Report saved: atendence count\day_shift_attendance_20261130.xlsx | day shift | 2026-11-30 06:30:00 to 2026-11-30 15:00:00
+2026-11-30 10:48:29,655 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-11-30 10:48:29,657 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261130.xlsx | Filtered=attendance_data\filtered\day_filter_20261130.xlsx | Report=atendence count\day_shift_attendance_20261130.xlsx
+2026-11-30 15:42:26,442 | INFO | Starting day shift report for 2026-11-30 (2026-11-30 06:30:00 to 2026-11-30 15:00:00)
+2026-11-30 15:42:26,917 | INFO | Unique EmpCodes fetched from SQL: 689
+2026-11-30 15:42:27,711 | INFO | Saved 689 EmpCodes to attendance_data\original\day_attendence_20261130.xlsx
+2026-11-30 15:42:27,771 | INFO | Saved 689 EmpCodes to attendance_data\permanent\day_attendence.xlsx
+2026-11-30 15:42:27,772 | INFO | Created permanent first-day reference: attendance_data\permanent\day_attendence.xlsx
+2026-11-30 15:42:27,830 | INFO | Saved 689 EmpCodes to attendance_data\filtered\day_filter_20261130.xlsx
+2026-11-30 15:42:29,173 | INFO | Staff snapshot matches excluded from unmatched employees: 99
+2026-11-30 15:42:29,225 | INFO | Report saved: atendence count\day_shift_attendance_20261130.xlsx | day shift | 2026-11-30 06:30:00 to 2026-11-30 15:00:00
+2026-11-30 15:42:33,744 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-11-30 15:42:33,746 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261130.xlsx | Filtered=attendance_data\filtered\day_filter_20261130.xlsx | Report=atendence count\day_shift_attendance_20261130.xlsx
+2026-11-30 21:30:07,126 | INFO | Starting night shift report for 2026-11-30 (2026-11-30 18:30:00 to 2026-12-01 03:00:00)
+2026-11-30 21:30:07,711 | INFO | Unique EmpCodes fetched from SQL: 734
+2026-11-30 21:30:08,681 | INFO | Saved 734 EmpCodes to attendance_data\original\night_attendence_20261130.xlsx
+2026-11-30 21:30:08,745 | INFO | Night filtering: original night minus same-date filtered day: attendance_data\filtered\day_filter_20261130.xlsx
+2026-11-30 21:30:08,806 | INFO | Saved 194 EmpCodes to attendance_data\filtered\night_filter_20261130.xlsx
+2026-11-30 21:30:09,498 | INFO | No worker-master unmatched codes; staff snapshot check skipped.
+2026-11-30 21:30:09,577 | INFO | Report saved: atendence count\night_shift_attendance_20261130.xlsx | night shift | 2026-11-30 18:30:00 to 2026-12-01 03:00:00
+2026-11-30 21:30:14,218 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-11-30 21:30:14,220 | INFO | Completed successfully. Original=attendance_data\original\night_attendence_20261130.xlsx | Filtered=attendance_data\filtered\night_filter_20261130.xlsx | Report=atendence count\night_shift_attendance_20261130.xlsx
+2026-12-01 10:30:07,108 | INFO | Starting day shift report for 2026-12-01 (2026-12-01 06:30:00 to 2026-12-01 15:00:00)
+2026-12-01 10:30:07,646 | INFO | Unique EmpCodes fetched from SQL: 887
+2026-12-01 10:30:08,391 | INFO | Saved 887 EmpCodes to attendance_data\original\day_attendence_20261201.xlsx
+2026-12-01 10:30:08,448 | INFO | Day filtering: original day minus previous filtered night: attendance_data\filtered\night_filter_20261130.xlsx
+2026-12-01 10:30:08,502 | INFO | Saved 694 EmpCodes to attendance_data\filtered\day_filter_20261201.xlsx
+2026-12-01 10:30:09,686 | INFO | Staff snapshot matches excluded from unmatched employees: 98
+2026-12-01 10:30:09,738 | INFO | Report saved: atendence count\day_shift_attendance_20261201.xlsx | day shift | 2026-12-01 06:30:00 to 2026-12-01 15:00:00
+2026-12-01 10:30:14,767 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-01 10:30:14,769 | INFO | Monthly cleanup deferred; waiting for both first-day email markers.
+2026-12-01 10:30:14,769 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261201.xlsx | Filtered=attendance_data\filtered\day_filter_20261201.xlsx | Report=atendence count\day_shift_attendance_20261201.xlsx
+2026-12-01 21:30:14,173 | INFO | Starting night shift report for 2026-12-01 (2026-12-01 18:30:00 to 2026-12-02 03:00:00)
+2026-12-01 21:30:14,767 | INFO | Unique EmpCodes fetched from SQL: 773
+2026-12-01 21:30:15,884 | INFO | Saved 773 EmpCodes to attendance_data\original\night_attendence_20261201.xlsx
+2026-12-01 21:30:15,979 | INFO | Night filtering: original night minus same-date filtered day: attendance_data\filtered\day_filter_20261201.xlsx
+2026-12-01 21:30:16,027 | INFO | Saved 216 EmpCodes to attendance_data\filtered\night_filter_20261201.xlsx
+2026-12-01 21:30:17,336 | INFO | Staff snapshot matches excluded from unmatched employees: 1
+2026-12-01 21:30:17,414 | INFO | Report saved: atendence count\night_shift_attendance_20261201.xlsx | night shift | 2026-12-01 18:30:00 to 2026-12-02 03:00:00
+2026-12-01 21:30:22,140 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-01 21:30:22,163 | INFO | Monthly cleanup deleted: attendance_data\original\day_attendence_20261130.xlsx
+2026-12-01 21:30:22,163 | INFO | Monthly cleanup deleted: attendance_data\original\night_attendence_20261130.xlsx
+2026-12-01 21:30:22,164 | INFO | Monthly cleanup deleted: attendance_data\filtered\day_filter_20261130.xlsx
+2026-12-01 21:30:22,164 | INFO | Monthly cleanup deleted: attendance_data\filtered\night_filter_20261130.xlsx
+2026-12-01 21:30:22,164 | INFO | Monthly cleanup completed for 202611. Deleted 4 files. Permanent reference and generated reports were preserved.
+2026-12-01 21:30:22,164 | INFO | Completed successfully. Original=attendance_data\original\night_attendence_20261201.xlsx | Filtered=attendance_data\filtered\night_filter_20261201.xlsx | Report=atendence count\night_shift_attendance_20261201.xlsx
+2026-12-02 10:30:08,073 | INFO | Starting day shift report for 2026-12-02 (2026-12-02 06:30:00 to 2026-12-02 15:00:00)
+2026-12-02 10:30:08,895 | INFO | Unique EmpCodes fetched from SQL: 882
+2026-12-02 10:30:09,596 | INFO | Saved 882 EmpCodes to attendance_data\original\day_attendence_20261202.xlsx
+2026-12-02 10:30:09,658 | INFO | Day filtering: original day minus previous filtered night: attendance_data\filtered\night_filter_20261201.xlsx
+2026-12-02 10:30:09,724 | INFO | Saved 673 EmpCodes to attendance_data\filtered\day_filter_20261202.xlsx
+2026-12-02 10:30:11,005 | INFO | Staff snapshot matches excluded from unmatched employees: 94
+2026-12-02 10:30:11,066 | INFO | Report saved: atendence count\day_shift_attendance_20261202.xlsx | day shift | 2026-12-02 06:30:00 to 2026-12-02 15:00:00
+2026-12-02 10:30:15,390 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-02 10:30:15,392 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261202.xlsx | Filtered=attendance_data\filtered\day_filter_20261202.xlsx | Report=atendence count\day_shift_attendance_20261202.xlsx
+2026-12-02 21:30:16,300 | INFO | Starting night shift report for 2026-12-02 (2026-12-02 18:30:00 to 2026-12-03 03:00:00)
+2026-12-02 21:30:16,969 | INFO | Unique EmpCodes fetched from SQL: 646
+2026-12-02 21:30:18,246 | INFO | Saved 646 EmpCodes to attendance_data\original\night_attendence_20261202.xlsx
+2026-12-02 21:30:18,362 | INFO | Night filtering: original night minus same-date filtered day: attendance_data\filtered\day_filter_20261202.xlsx
+2026-12-02 21:30:18,432 | INFO | Saved 206 EmpCodes to attendance_data\filtered\night_filter_20261202.xlsx
+2026-12-02 21:30:19,771 | INFO | Staff snapshot matches excluded from unmatched employees: 1
+2026-12-02 21:30:19,850 | INFO | Report saved: atendence count\night_shift_attendance_20261202.xlsx | night shift | 2026-12-02 18:30:00 to 2026-12-03 03:00:00
+2026-12-02 21:30:24,125 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-02 21:30:24,126 | INFO | Completed successfully. Original=attendance_data\original\night_attendence_20261202.xlsx | Filtered=attendance_data\filtered\night_filter_20261202.xlsx | Report=atendence count\night_shift_attendance_20261202.xlsx
+2026-12-03 10:30:15,582 | INFO | Starting day shift report for 2026-12-03 (2026-12-03 06:30:00 to 2026-12-03 15:00:00)
+2026-12-03 10:30:16,264 | INFO | Unique EmpCodes fetched from SQL: 766
+2026-12-03 10:30:17,242 | INFO | Saved 766 EmpCodes to attendance_data\original\day_attendence_20261203.xlsx
+2026-12-03 10:30:17,334 | INFO | Day filtering: original day minus previous filtered night: attendance_data\filtered\night_filter_20261202.xlsx
+2026-12-03 10:30:17,412 | INFO | Saved 570 EmpCodes to attendance_data\filtered\day_filter_20261203.xlsx
+2026-12-03 10:30:18,906 | INFO | Staff snapshot matches excluded from unmatched employees: 85
+2026-12-03 10:30:19,029 | INFO | Report saved: atendence count\day_shift_attendance_20261203.xlsx | day shift | 2026-12-03 06:30:00 to 2026-12-03 15:00:00
+2026-12-03 10:30:23,991 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-03 10:30:23,993 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261203.xlsx | Filtered=attendance_data\filtered\day_filter_20261203.xlsx | Report=atendence count\day_shift_attendance_20261203.xlsx
+2026-12-03 21:30:14,893 | INFO | Starting night shift report for 2026-12-03 (2026-12-03 18:30:00 to 2026-12-04 03:00:00)
+2026-12-03 21:30:15,744 | INFO | Unique EmpCodes fetched from SQL: 715
+2026-12-03 21:30:16,972 | INFO | Saved 715 EmpCodes to attendance_data\original\night_attendence_20261203.xlsx
+2026-12-03 21:30:17,061 | INFO | Night filtering: original night minus same-date filtered day: attendance_data\filtered\day_filter_20261203.xlsx
+2026-12-03 21:30:17,117 | INFO | Saved 281 EmpCodes to attendance_data\filtered\night_filter_20261203.xlsx
+2026-12-03 21:30:18,465 | INFO | Staff snapshot matches excluded from unmatched employees: 3
+2026-12-03 21:30:18,536 | INFO | Report saved: atendence count\night_shift_attendance_20261203.xlsx | night shift | 2026-12-03 18:30:00 to 2026-12-04 03:00:00
+2026-12-03 21:30:22,983 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-03 21:30:22,984 | INFO | Completed successfully. Original=attendance_data\original\night_attendence_20261203.xlsx | Filtered=attendance_data\filtered\night_filter_20261203.xlsx | Report=atendence count\night_shift_attendance_20261203.xlsx
