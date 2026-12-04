@@ -1,0 +1,9 @@
+2026-12-04 10:30:12,155 | INFO | Starting day shift report for 2026-12-04 (2026-12-04 06:30:00 to 2026-12-04 15:00:00)
+2026-12-04 10:30:12,829 | INFO | Unique EmpCodes fetched from SQL: 808
+2026-12-04 10:30:13,690 | INFO | Saved 808 EmpCodes to attendance_data\original\day_attendence_20261204.xlsx
+2026-12-04 10:30:13,737 | INFO | Day filtering: original day minus previous filtered night: attendance_data\filtered\night_filter_20261203.xlsx
+2026-12-04 10:30:13,799 | INFO | Saved 558 EmpCodes to attendance_data\filtered\day_filter_20261204.xlsx
+2026-12-04 10:30:15,134 | INFO | Staff snapshot matches excluded from unmatched employees: 70
+2026-12-04 10:30:15,197 | INFO | Report saved: atendence count\day_shift_attendance_20261204.xlsx | day shift | 2026-12-04 06:30:00 to 2026-12-04 15:00:00
+2026-12-04 10:30:19,567 | INFO | Email sent to: headoperations@jollyclamps.com, operations@jollyclamps.com | CC: ai.jollyclamps@gmail.com
+2026-12-04 10:30:19,568 | INFO | Completed successfully. Original=attendance_data\original\day_attendence_20261204.xlsx | Filtered=attendance_data\filtered\day_filter_20261204.xlsx | Report=atendence count\day_shift_attendance_20261204.xlsx
