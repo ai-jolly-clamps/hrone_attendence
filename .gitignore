@@ -1,4 +1,8 @@
 logs/
-attendence count/
+attendence_count/
 .env
 attendance_data/
+script.sql
+attendance_reports/
+a.py
+
