@@ -738,7 +738,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         trend_sheet = writer.book.create_sheet("Shift Wise Trend")
         trend_sheet.append(["Date", "Day Shift", "Night Shift"])
         for row in shift_trend_data.itertuples(index=False, name=None):
-            trend_sheet.append([row[0], row[1], row[2]])
+            trend_sheet.append(None if pd.isna(value) else value for value in row[:3])
         for cell in trend_sheet[1]:
             cell.font = cell.font.copy(bold=True)
         trend_sheet.freeze_panes = "A2"
