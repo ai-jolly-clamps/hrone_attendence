@@ -1,0 +1,1115 @@
+"""
+HROne employee mapping, attendance summaries and gender analysis.
+The original department/subdepartment count logic is preserved; gender metrics
+are added as supplementary columns and a separate detailed worksheet.
+"""
+import ast
+import logging
+from datetime import date, datetime
+import os
+import re
+from pathlib import Path
+
+import pandas as pd
+
+BASE_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = Path(os.getenv("OUTPUT_DIR", BASE_DIR / "attendance_reports"))
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+def load_employee_master():
+    file_path = Path(os.getenv("EMPLOYEE_MASTER_FILE", "master_data/Basic_details.xls"))
+    sheet_name = os.getenv("EMPLOYEE_MASTER_SHEET", "0")
+
+    if not file_path.is_absolute():
+        file_path = BASE_DIR / file_path
+
+    if not file_path.exists():
+        raise FileNotFoundError(f"Employee master Excel file not found: {file_path}")
+
+    # Read identifiers as text to preserve codes that contain leading zeroes.
+    sheet_arg = int(sheet_name) if sheet_name.isdigit() else sheet_name
+    master = pd.read_excel(file_path, sheet_name=sheet_arg, dtype="string")
+
+    required_columns = [
+        "Employee Code", "First name", "Middle name", "Last name",
+        "Department", "Sub department", "Gender",
+        "Business Unit", "Employment type", "Reporting manager"
+    ]
+    missing = [col for col in required_columns if col not in master.columns]
+    if missing:
+        raise ValueError(f"Missing columns in employee Excel file: {missing}")
+
+    master["Employee Code"] = master["Employee Code"].astype("string").str.strip()
+    master = master[
+        master["Employee Code"].notna() & (master["Employee Code"] != "")
+    ].copy()
+
+    # If duplicate employee master codes exist, keep the first and log the issue.
+    duplicate_count = int(master["Employee Code"].duplicated().sum())
+    if duplicate_count:
+        logging.warning(
+            "%s duplicate Employee Code entries found in master; keeping first occurrence.",
+            duplicate_count,
+        )
+        master = master.drop_duplicates(subset=["Employee Code"], keep="first")
+
+    name_columns = ["First name", "Middle name", "Last name"]
+    master["Employee Name"] = (
+        master[name_columns].fillna("").astype(str).agg(" ".join, axis=1)
+        .str.replace(r"\s+", " ", regex=True).str.strip()
+    )
+
+    for col in ["Department", "Sub department"]:
+        master[col] = master[col].fillna("Not specified").astype(str).str.strip()
+        master.loc[master[col] == "", col] = "Not specified"
+
+    # Normalize gender into Male, Female or Unknown. Blank and all other
+    # non-Male/Female values are grouped as Unknown.
+    raw_gender = master["Gender"].fillna("").astype(str).str.strip()
+    def normalize_gender(value):
+        token = value.strip().casefold()
+        if token in ("male", "m"):
+            return "Male"
+        if token in ("female", "f"):
+            return "Female"
+        if token in ("", "nan", "none", "na", "n/a", "not specified", "unknown", "-"):
+            return "Unknown"
+        return "Unknown"
+
+    master["Gender"] = raw_gender.map(normalize_gender)
+    return master[
+        [
+            "Employee Code", "Employee Name", "Gender", "Department",
+            "Sub department", "Business Unit", "Employment type",
+            "Reporting manager",
+        ]
+    ]
+
+def load_staff_snapshot_codes():
+    """Load employee codes from the separate staff snapshot Excel file."""
+    file_path = BASE_DIR / "master_data" / "Snapshot_attendence_staff.xls"
+
+    if not file_path.exists():
+        raise FileNotFoundError(f"Staff snapshot Excel file not found: {file_path}")
+
+    staff = pd.read_excel(file_path, dtype="string")
+
+    # Normalize whitespace so headers such as 'Employee   Code' are accepted.
+    normalized_columns = {
+        re.sub(r"\s+", " ", str(column)).strip().casefold(): column
+        for column in staff.columns
+    }
+    employee_code_column = normalized_columns.get("employee code")
+    if employee_code_column is None:
+        raise ValueError(
+            f"Employee Code column is missing in staff snapshot: {file_path}. "
+            f"Available columns: {list(staff.columns)}"
+        )
+
+    codes = staff[employee_code_column].astype("string").str.strip()
+    codes = codes[codes.notna() & (codes != "")]
+    return set(codes.drop_duplicates().tolist())
+
+
+def build_gender_analysis(mapped):
+    """Build overall, department-wise and subdepartment-wise gender counts."""
+    gender_columns = ["Male", "Female", "Unknown"]
+    output_columns = [
+        "Level", "Department", "Sub department", *gender_columns,
+        "Total Count", "Male %", "Female %", "Unknown %",
+    ]
+    rows = []
+
+    def append_row(level, department, sub_department, frame):
+        counts = frame["Gender"].value_counts()
+        values = {gender: int(counts.get(gender, 0)) for gender in gender_columns}
+        total = sum(values.values())
+        row = {
+            "Level": level,
+            "Department": department,
+            "Sub department": sub_department,
+            **values,
+            "Total Count": total,
+        }
+        for gender in gender_columns:
+            row[f"{gender} %"] = round((values[gender] / total * 100), 2) if total else 0.0
+        rows.append(row)
+
+    if mapped.empty:
+        append_row("Overall", "All Departments", "All Subdepartments", mapped)
+    else:
+        append_row("Overall", "All Departments", "All Subdepartments", mapped)
+        for department, dept_frame in mapped.groupby("Department", dropna=False, sort=True):
+            append_row("Department", str(department), "All Subdepartments", dept_frame)
+            for sub_department, sub_frame in dept_frame.groupby("Sub department", dropna=False, sort=True):
+                append_row("Subdepartment", str(department), str(sub_department), sub_frame)
+
+    return pd.DataFrame(rows, columns=output_columns)
+
+
+def build_report(filtered_codes, master, mapped_ids):
+    """
+    Build department-wise and gender-wise reports from Mapped IDs,
+    while retaining the existing worker-master unmatched-ID check.
+    """
+    # Keep the existing unmatched employee identification logic unchanged.
+    merged = filtered_codes.merge(
+        master,
+        left_on="EmpCode",
+        right_on="Employee Code",
+        how="left",
+        indicator=True,
+    )
+
+    worker_unmapped_rows = merged[merged["_merge"] == "left_only"].copy()
+    worker_unmapped_ids = (
+        worker_unmapped_rows[["EmpCode"]]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+    if not worker_unmapped_ids.empty:
+        staff_snapshot_codes = load_staff_snapshot_codes()
+        staff_match_mask = worker_unmapped_ids["EmpCode"].isin(staff_snapshot_codes)
+        staff_match_count = int(staff_match_mask.sum())
+        unmapped_ids = worker_unmapped_ids[~staff_match_mask].copy()
+        logging.info(
+            "Staff snapshot matches excluded from unmatched employees: %s",
+            staff_match_count,
+        )
+    else:
+        unmapped_ids = worker_unmapped_ids
+        logging.info("No worker-master unmatched codes; staff snapshot check skipped.")
+
+    unmapped_ids = (
+        unmapped_ids.drop_duplicates(subset=["EmpCode"])
+        .sort_values("EmpCode")
+        .reset_index(drop=True)
+    )
+    unmapped_count = len(unmapped_ids)
+
+    # Mapped IDs is the single source for employee and grouping calculations.
+    report_data = mapped_ids.copy()
+    if "EmpCode" not in report_data.columns:
+        raise ValueError("Mapped IDs data must contain an EmpCode column.")
+
+    report_data["EmpCode"] = report_data["EmpCode"].astype("string").str.strip()
+    report_data = report_data[
+        report_data["EmpCode"].notna() & report_data["EmpCode"].ne("")
+    ].drop_duplicates(subset=["EmpCode"]).copy()
+
+    # Existing department/subdepartment unique-employee grouping logic.
+    if report_data.empty:
+        summary = pd.DataFrame(
+            columns=["Department", "Sub department", "Total Count"]
+        )
+    else:
+        summary = (
+            report_data.groupby(
+                ["Department", "Sub department"], dropna=False
+            )["EmpCode"]
+            .nunique()
+            .reset_index(name="Total Count")
+            .sort_values(["Department", "Sub department"])
+            .reset_index(drop=True)
+        )
+
+    # Existing gender-wise counts within each department/subdepartment.
+    gender_columns = ["Male", "Female", "Unknown"]
+    if not report_data.empty:
+        gender_counts = (
+            report_data.groupby(
+                ["Department", "Sub department", "Gender"], dropna=False
+            )["EmpCode"]
+            .nunique()
+            .unstack(fill_value=0)
+            .reindex(columns=gender_columns, fill_value=0)
+            .reset_index()
+        )
+        summary = summary.merge(
+            gender_counts,
+            on=["Department", "Sub department"],
+            how="left",
+        )
+    else:
+        for gender_column in gender_columns:
+            summary[gender_column] = 0
+    summary[gender_columns] = summary[gender_columns].fillna(0).astype(int)
+
+    # Unmatched master records already occur in Mapped IDs as Unknown.
+    # Do not append a separate Unmapped Employees row and double-count them.
+    grand_total = int(report_data["EmpCode"].nunique())
+    summary = pd.concat(
+        [
+            summary,
+            pd.DataFrame([{
+                "Department": "Grand Total",
+                "Sub department": "",
+                "Total Count": grand_total,
+                "Male": int(
+                    report_data.loc[report_data["Gender"].eq("Male"), "EmpCode"].nunique()
+                ),
+                "Female": int(
+                    report_data.loc[report_data["Gender"].eq("Female"), "EmpCode"].nunique()
+                ),
+                "Unknown": int(
+                    report_data.loc[report_data["Gender"].eq("Unknown"), "EmpCode"].nunique()
+                ),
+            }]),
+        ],
+        ignore_index=True,
+    )
+
+    mapped_count = grand_total
+    gender_analysis = build_gender_analysis(report_data)
+    return summary, unmapped_ids, unmapped_count, mapped_count, grand_total, gender_analysis
+
+
+
+def _format_mapped_value(value):
+    """Convert SQL/master values to clean Excel-cell text."""
+    if pd.isna(value):
+        return ""
+    if isinstance(value, pd.Timestamp):
+        return value.strftime("%d-%b-%Y %H:%M:%S")
+    return str(value).strip()
+
+
+def _aggregate_values(series):
+    """Keep one value as a scalar; show multiple distinct values as a list."""
+    values = []
+    seen = set()
+    for value in series:
+        formatted = _format_mapped_value(value)
+        if not formatted:
+            continue
+        if formatted not in seen:
+            seen.add(formatted)
+            values.append(formatted)
+    if not values:
+        return ""
+    return values[0] if len(values) == 1 else str(values)
+
+
+def build_mapped_ids(filtered_codes, master, attendance):
+    """
+    Build employee-level details strictly from filtered EmpCodes.
+
+    Employee attributes come from the employee master. LogDate, Deviceid and
+    Direction come from the SQL attendance rows fetched for this shift.
+    Multiple distinct values for one employee are displayed as a list.
+    """
+    output_columns = [
+        "EmpCode", "Employee Name", "Gender", "Department",
+        "Sub department", "Business Unit", "Employment type",
+        "Reporting manager", "LogDate", "Deviceid", "Direction",
+    ]
+
+    ids = filtered_codes[["EmpCode"]].copy()
+    ids["EmpCode"] = ids["EmpCode"].astype("string").str.strip()
+    ids = (
+        ids[ids["EmpCode"].notna() & (ids["EmpCode"] != "")]
+        .drop_duplicates(subset=["EmpCode"])
+        .reset_index(drop=True)
+    )
+
+    # Exclude employees present in the separate staff snapshot from this sheet.
+    # Use the same staff-master loader already used by the existing unmatched-ID
+    # reporting logic; no filtering/output logic elsewhere is changed.
+    staff_snapshot_codes = load_staff_snapshot_codes()
+    staff_match_mask = ids["EmpCode"].isin(staff_snapshot_codes)
+    excluded_staff_count = int(staff_match_mask.sum())
+    ids = ids.loc[~staff_match_mask].reset_index(drop=True)
+    logging.info(
+        "Staff snapshot matches excluded from Mapped IDs worksheet: %s",
+        excluded_staff_count,
+    )
+
+    master_columns = [
+        "Employee Code", "Employee Name", "Gender", "Department",
+        "Sub department", "Business Unit", "Employment type",
+        "Reporting manager",
+    ]
+    employee_details = ids.merge(
+        master[master_columns],
+        left_on="EmpCode",
+        right_on="Employee Code",
+        how="left",
+    ).drop(columns=["Employee Code"])
+
+    if attendance is None or attendance.empty:
+        for column in ["LogDate", "Deviceid", "Direction"]:
+            employee_details[column] = ""
+    else:
+        sql_details = attendance.copy()
+        sql_details["EmpCode"] = sql_details["EmpCode"].astype("string").str.strip()
+        sql_details = sql_details[
+            sql_details["EmpCode"].notna() & (sql_details["EmpCode"] != "")
+        ]
+
+        aggregated = (
+            sql_details.groupby("EmpCode", sort=False)
+            .agg({
+                "LogDate": _aggregate_values,
+                "Deviceid": _aggregate_values,
+                "Direction": _aggregate_values,
+            })
+            .reset_index()
+        )
+        employee_details = employee_details.merge(
+            aggregated, on="EmpCode", how="left"
+        )
+
+    for column in output_columns:
+        if column not in employee_details.columns:
+            employee_details[column] = ""
+
+    # Missing employee-master matches and blank master attributes are explicit.
+    employee_master_columns = [
+        "Employee Name", "Gender", "Department", "Sub department",
+        "Business Unit", "Employment type", "Reporting manager",
+    ]
+    for column in employee_master_columns:
+        values = employee_details[column].astype("string").str.strip()
+        missing_mask = values.isna() | values.eq("") | values.str.casefold().isin(
+            ["nan", "none", "<na>"]
+        )
+        employee_details.loc[missing_mask, column] = "Unknown"
+
+    employee_details = employee_details[output_columns]
+    return employee_details.fillna("")
+
+
+def _device_ids_for_summary(value):
+    """Return normalized device IDs from scalar or aggregated list values."""
+    if value is None or pd.isna(value):
+        return ["Unknown"]
+
+    text = str(value).strip()
+    if not text or text.casefold() in {"nan", "none", "<na>"}:
+        return ["Unknown"]
+
+    # build_mapped_ids stores multiple distinct device IDs as a Python-list string.
+    if text.startswith("[") and text.endswith("]"):
+        try:
+            parsed = ast.literal_eval(text)
+            if isinstance(parsed, (list, tuple, set)):
+                values = [str(item).strip() for item in parsed]
+                values = [
+                    item for item in values
+                    if item and item.casefold() not in {"nan", "none", "<na>"}
+                ]
+                return list(dict.fromkeys(values)) or ["Unknown"]
+        except (ValueError, SyntaxError):
+            # Treat an unparseable value as one literal device ID.
+            pass
+
+    return [text]
+
+
+def _build_dimension_summary(mapped_ids, dimension, output_name):
+    """
+    Count unique employees by one Mapped IDs attribute.
+    Device IDs are expanded because one employee may have multiple devices.
+    """
+    columns = [output_name, "Employee Count"]
+    if mapped_ids is None or mapped_ids.empty or dimension not in mapped_ids.columns:
+        return pd.DataFrame(columns=columns)
+
+    source = mapped_ids[["EmpCode", dimension]].copy()
+    source["EmpCode"] = source["EmpCode"].astype("string").str.strip()
+    source = source[
+        source["EmpCode"].notna() & source["EmpCode"].ne("")
+    ].drop_duplicates(subset=["EmpCode", dimension])
+
+    if dimension == "Deviceid":
+        source[dimension] = source[dimension].apply(_device_ids_for_summary)
+        source = source.explode(dimension)
+    else:
+        values = source[dimension].astype("string").str.strip()
+        missing = values.isna() | values.eq("") | values.str.casefold().isin(
+            ["nan", "none", "<na>"]
+        )
+        source[dimension] = values.mask(missing, "Unknown")
+
+    result = (
+        source.groupby(dimension, dropna=False)["EmpCode"]
+        .nunique()
+        .reset_index(name="Employee Count")
+        .rename(columns={dimension: output_name})
+        .sort_values(output_name, key=lambda col: col.astype(str).str.casefold())
+        .reset_index(drop=True)
+    )
+
+    # The total for Device ID is the number of distinct employees represented
+    # across all devices, not the sum of device-wise counts (employees may use
+    # more than one device).
+    total_label = "Grand Total (unique employees)"
+    total_count = int(source["EmpCode"].nunique())
+    result = pd.concat(
+        [result, pd.DataFrame([{output_name: total_label, "Employee Count": total_count}])],
+        ignore_index=True,
+    )
+    return result
+
+
+_SHIFT_DATE_PATTERNS = (
+    (re.compile(r"(?<!\d)(20\d{2})[-_. ]?(\d{2})[-_. ]?(\d{2})(?!\d)"), "%Y%m%d"),
+    (re.compile(r"(?<!\d)(\d{2})[-_. ](\d{2})[-_. ](20\d{2})(?!\d)"), "%d%m%Y"),
+)
+
+
+def _parse_shift_date(text):
+    """Find a date in a source filename or workbook cell text."""
+    value = str(text)
+    for pattern, fmt in _SHIFT_DATE_PATTERNS:
+        match = pattern.search(value)
+        if not match:
+            continue
+        digits = "".join(match.groups())
+        try:
+            return datetime.strptime(digits, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _normalize_shift_name(text):
+    """Normalize common shift labels while retaining the two source shifts."""
+    value = re.sub(r"[_-]+", " ", str(text)).casefold()
+    value = re.sub(r"\s+", " ", value).strip()
+    if re.search(r"\b(day|morning|first|1st)\b", value) or re.search(r"\bshift\s*1\b", value):
+        return "Day Shift" if re.search(r"\b(day|morning)\b", value) else "Shift 1"
+    if re.search(r"\b(night|evening|second|2nd)\b", value) or re.search(r"\bshift\s*2\b", value):
+        return "Night Shift" if re.search(r"\b(night|evening)\b", value) else "Shift 2"
+    return None
+
+
+def _find_shift_and_date(path, sheet):
+    shift = _normalize_shift_name(path.stem)
+    shift_date = _parse_shift_date(path.stem)
+
+    # Some exports place the shift/date in the workbook heading instead of the filename.
+    if shift is None or shift_date is None:
+        for row in sheet.head(12).itertuples(index=False, name=None):
+            for cell in row:
+                if cell is None or pd.isna(cell):
+                    continue
+                cell_text = str(cell)
+                if shift is None:
+                    shift = _normalize_shift_name(cell_text)
+                if shift_date is None:
+                    shift_date = _parse_shift_date(cell_text)
+                if shift is not None and shift_date is not None:
+                    break
+            if shift is not None and shift_date is not None:
+                break
+    return shift, shift_date
+
+
+
+def _extract_report_grand_total(source_path):
+    """Read the Total Count value from the report's Grand Total row."""
+    summary = pd.read_excel(source_path, sheet_name="Attendance Summary")
+    required = {"Department", "Total Count"}
+    if not required.issubset(summary.columns):
+        raise ValueError(
+            f"Attendance Summary must contain {sorted(required)} columns: {source_path}"
+        )
+
+    department_values = (
+        summary["Department"].fillna("").astype(str).str.strip().str.casefold()
+    )
+    total_rows = summary.loc[department_values.eq("grand total"), "Total Count"]
+    if total_rows.empty:
+        raise ValueError(f"Grand Total row not found in Attendance Summary: {source_path}")
+
+    value = pd.to_numeric(total_rows.iloc[-1], errors="coerce")
+    if pd.isna(value):
+        raise ValueError(f"Grand Total / Total Count is not numeric: {source_path}")
+    return int(value) if float(value).is_integer() else float(value)
+
+
+def build_shift_wise_trend(source_dir, current_shift=None, current_date=None,
+                           current_grand_total=None):
+    """
+    Build date-wise Day Shift and Night Shift totals.
+
+    Historical totals are read from each generated workbook's
+    Attendance Summary -> Grand Total -> Total Count. The current run's
+    grand_total is added directly from build_report(), so the current shift
+    is included even before its workbook is present in the history folder.
+    """
+    source_dir = Path(source_dir)
+    columns = ["Date", "Day Shift", "Night Shift"]
+    records = []
+
+    if source_dir.exists():
+        supported_extensions = {".xlsx", ".xls", ".xlsm"}
+        files = sorted(
+            path for path in source_dir.rglob("*")
+            if path.is_file()
+            and path.suffix.casefold() in supported_extensions
+            and not path.name.startswith("~$")
+            and "trend" not in path.stem.casefold()
+        )
+        skipped = []
+        for path in files:
+            try:
+                # Read the first sheet only to identify the shift/date from
+                # the generated workbook filename or heading.
+                first_sheet = pd.read_excel(path, sheet_name=0, header=None)
+                shift_name, shift_date = _find_shift_and_date(path, first_sheet)
+                if shift_name is None or shift_date is None:
+                    skipped.append(f"{path.name}: shift/date not identifiable")
+                    continue
+
+                total = _extract_report_grand_total(path)
+                records.append({
+                    "Date": shift_date,
+                    "Shift": shift_name,
+                    "Total Attendance": total,
+                    "Source File": path.name,
+                })
+            except Exception as exc:
+                skipped.append(f"{path.name}: {exc}")
+                logging.warning("Skipping shift trend source %s: %s", path, exc)
+
+        if skipped:
+            logging.warning("Shift-wise trend skipped source files: %s", " | ".join(skipped))
+    else:
+        logging.warning("Shift-wise attendance source folder does not exist: %s", source_dir)
+
+    # The in-memory value is authoritative for the shift currently being run.
+    if current_shift and current_date is not None and current_grand_total is not None:
+        normalized_shift = (
+            "Day Shift" if str(current_shift).casefold() == "day" else "Night Shift"
+        )
+        records.append({
+            "Date": pd.Timestamp(current_date).date(),
+            "Shift": normalized_shift,
+            "Total Attendance": int(current_grand_total),
+            "Source File": "Current build_report() grand_total",
+        })
+
+    if not records:
+        return pd.DataFrame(columns=columns)
+
+    details = pd.DataFrame(records)
+    details["Date"] = pd.to_datetime(details["Date"]).dt.date
+    # Current build_report() value appears last and overrides any older export
+    # for the same date/shift. Other duplicate exports remain deterministic.
+    details = details.drop_duplicates(subset=["Date", "Shift"], keep="last")
+
+    pivot = details.pivot(
+        index="Date", columns="Shift", values="Total Attendance"
+    ).reset_index()
+    pivot.columns.name = None
+
+    # Standardize accepted legacy shift labels.
+    rename = {}
+    for candidate in ("Day Shift", "Shift 1"):
+        if candidate in pivot.columns:
+            rename[candidate] = "Day Shift"
+            break
+    for candidate in ("Night Shift", "Shift 2"):
+        if candidate in pivot.columns:
+            rename[candidate] = "Night Shift"
+            break
+    pivot = pivot.rename(columns=rename)
+
+    for column in ("Day Shift", "Night Shift"):
+        if column not in pivot.columns:
+            pivot[column] = pd.NA
+
+    pivot["Date"] = pd.to_datetime(pivot["Date"])
+    pivot = pivot[columns].sort_values("Date").reset_index(drop=True)
+    pivot["Date"] = pivot["Date"].dt.date
+    return pivot
+
+
+def write_shift_trend_workbook(shift_trend_data, shift_date):
+    """Create a standalone Excel workbook containing trend data and a line chart."""
+    output_path = OUTPUT_DIR / f"shift_wise_attendance_trend_{shift_date:%Y%m%d}.xlsx"
+    trend_data = (
+        shift_trend_data.copy()
+        if shift_trend_data is not None
+        else pd.DataFrame(columns=["Date", "Day Shift", "Night Shift"])
+    )
+
+    with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
+        trend_data.to_excel(writer, sheet_name="Shift Wise Trend", index=False)
+        worksheet = writer.book["Shift Wise Trend"]
+        worksheet.freeze_panes = "A2"
+        worksheet.auto_filter.ref = worksheet.dimensions
+        worksheet.column_dimensions["A"].width = 18
+        worksheet.column_dimensions["B"].width = 18
+        worksheet.column_dimensions["C"].width = 18
+        for cell in worksheet[1]:
+            cell.font = cell.font.copy(bold=True)
+        for row_idx in range(2, worksheet.max_row + 1):
+            worksheet.cell(row_idx, 1).number_format = "dd-mmm-yyyy"
+            worksheet.cell(row_idx, 2).number_format = "0"
+            worksheet.cell(row_idx, 3).number_format = "0"
+
+        if not trend_data.empty:
+            from openpyxl.chart import LineChart, Reference
+            chart = LineChart()
+            chart.title = "Day-wise Shift Attendance Trend"
+            chart.style = 13
+            chart.y_axis.title = "Total Attendance"
+            chart.x_axis.title = "Attendance Date"
+            chart.height = 10
+            chart.width = 22
+            data = Reference(
+                worksheet, min_col=2, max_col=3, min_row=1,
+                max_row=worksheet.max_row,
+            )
+            dates = Reference(
+                worksheet, min_col=1, min_row=2, max_row=worksheet.max_row
+            )
+            chart.add_data(data, titles_from_data=True)
+            chart.set_categories(dates)
+            for series in chart.series:
+                series.marker.symbol = "circle"
+                series.marker.size = 6
+            chart.legend.position = "b"
+            worksheet.add_chart(chart, "E2")
+
+    logging.info("Standalone shift trend workbook saved: %s", output_path)
+    return output_path
+
+
+def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_ids, gender_analysis, absenteeism_details=None, absenteeism_summary=None, absenteeism_meta=None, mapped_ids=None, shift_trend_data=None):
+    filename = f"{shift}_shift_attendance_{shift_date:%Y%m%d}.xlsx"
+    output_path = OUTPUT_DIR / filename
+
+    with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
+        summary.to_excel(writer, sheet_name="Attendance Summary", index=False)
+        unmapped_ids.to_excel(writer, sheet_name="Unmapped Employees", index=False)
+        gender_analysis.to_excel(writer, sheet_name="Gender Analysis", index=False)
+
+        # Additional employee-level sheet and dimension-wise summaries,
+        # all derived from the same Mapped IDs source.
+        if mapped_ids is not None:
+            mapped_ids.to_excel(writer, sheet_name="Mapped IDs", index=False)
+
+            business_unit_summary = _build_dimension_summary(
+                mapped_ids, "Business Unit", "Business Unit"
+            )
+            employment_type_summary = _build_dimension_summary(
+                mapped_ids, "Employment type", "Employment Type"
+            )
+            device_id_summary = _build_dimension_summary(
+                mapped_ids, "Deviceid", "Device ID"
+            )
+
+            business_unit_summary.to_excel(
+                writer, sheet_name="Business Unit Wise", index=False
+            )
+            employment_type_summary.to_excel(
+                writer, sheet_name="Employee Type Wise", index=False
+            )
+            device_id_summary.to_excel(
+                writer, sheet_name="Device ID Wise", index=False
+            )
+
+            ws_mapped = writer.book["Mapped IDs"]
+            ws_mapped.freeze_panes = "A2"
+            ws_mapped.auto_filter.ref = ws_mapped.dimensions
+            for column_cells in ws_mapped.columns:
+                column_letter = column_cells[0].column_letter
+                max_length = max(
+                    (len(str(cell.value)) if cell.value is not None else 0)
+                    for cell in column_cells
+                )
+                ws_mapped.column_dimensions[column_letter].width = min(
+                    max(max_length + 2, 14), 42
+                )
+            for cell in ws_mapped[1]:
+                cell.font = cell.font.copy(bold=True)
+                cell.alignment = cell.alignment.copy(wrap_text=True)
+
+        # Historical shift-wise totals are sourced from the dedicated
+        # D:\hrone_attendence\atendence count folder and shown as a date-wise trend.
+        shift_trend_data = shift_trend_data if shift_trend_data is not None else pd.DataFrame(
+            columns=["Date", "Day Shift", "Night Shift"]
+        )
+        trend_sheet = writer.book.create_sheet("Shift Wise Trend")
+        trend_sheet.append(["Date", "Day Shift", "Night Shift"])
+        for row in shift_trend_data.itertuples(index=False, name=None):
+            trend_sheet.append([row[0], row[1], row[2]])
+        for cell in trend_sheet[1]:
+            cell.font = cell.font.copy(bold=True)
+        trend_sheet.freeze_panes = "A2"
+        trend_sheet.auto_filter.ref = trend_sheet.dimensions
+        trend_sheet.column_dimensions["A"].width = 16
+        trend_sheet.column_dimensions["B"].width = 18
+        trend_sheet.column_dimensions["C"].width = 18
+        for row_idx in range(2, trend_sheet.max_row + 1):
+            trend_sheet.cell(row_idx, 1).number_format = "dd-mmm-yyyy"
+            trend_sheet.cell(row_idx, 2).number_format = "0"
+            trend_sheet.cell(row_idx, 3).number_format = "0"
+
+        if not shift_trend_data.empty:
+            from openpyxl.chart import LineChart, Reference
+            line_chart = LineChart()
+            line_chart.title = "Day-wise Shift Attendance Trend"
+            line_chart.style = 13
+            line_chart.y_axis.title = "Total Attendance"
+            line_chart.x_axis.title = "Attendance Date"
+            line_chart.height = 10
+            line_chart.width = 22
+            chart_data = Reference(trend_sheet, min_col=2, max_col=3, min_row=1,
+                                   max_row=trend_sheet.max_row)
+            chart_dates = Reference(trend_sheet, min_col=1, min_row=2,
+                                    max_row=trend_sheet.max_row)
+            line_chart.add_data(chart_data, titles_from_data=True)
+            for series in line_chart.series:
+                series.marker.symbol = "circle"
+                series.marker.size = 6
+            line_chart.set_categories(chart_dates)
+            line_chart.legend.position = "b"
+            trend_sheet.add_chart(line_chart, "E2")
+
+        # Add the absenteeism worksheet only when both original shift files
+        # are available and the analysis explicitly marks the report ready.
+        absenteeism_meta = absenteeism_meta or {}
+        if absenteeism_meta.get("ready"):
+            absenteeism_details = absenteeism_details if absenteeism_details is not None else pd.DataFrame()
+            absenteeism_summary = absenteeism_summary if absenteeism_summary is not None else pd.DataFrame(
+                columns=["Category", "Employee Count"]
+            )
+            ws_abs = writer.book.create_sheet("Absenteeism")
+
+            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+            from openpyxl.chart import BarChart, Reference
+            from openpyxl.chart.label import DataLabelList
+            from openpyxl.utils import get_column_letter
+
+            ws_abs["A1"] = "EMPLOYEE ABSENTEEISM ANALYSIS"
+            ws_abs["A1"].font = Font(bold=True, size=15, color="FFFFFF")
+            ws_abs["A1"].fill = PatternFill("solid", fgColor="1F4E78")
+            ws_abs.merge_cells("A1:F1")
+            ws_abs["A2"] = f"Report as of: {shift_date:%d-%b-%Y}"
+            ws_abs["A3"] = (
+                f"Lookback: {absenteeism_meta.get('lookback_days', 15)} calendar days "
+                f"({absenteeism_meta.get('lookback_start', '')} to "
+                f"{absenteeism_meta.get('lookback_end', shift_date)})"
+            )
+            latest_complete = absenteeism_meta.get("latest_complete_date")
+            ws_abs["A4"] = (
+                f"Latest complete attendance date: {latest_complete}"
+                if latest_complete else "Latest complete attendance date: Not available"
+            )
+            ws_abs["A5"] = (
+                "Current date status: Complete (day + night files available)"
+                if absenteeism_meta.get("current_day_complete")
+                else "Current date status: Incomplete; current date is not counted as an absence day"
+            )
+            ws_abs["A6"] = (
+                f"Complete dates available: {absenteeism_meta.get('complete_history_days', 0)} | "
+                f"Contiguous complete dates used: {absenteeism_meta.get('contiguous_complete_days', 0)}"
+            )
+            ws_abs["A7"] = (
+                "Possible Left predictions (not a separate category): "
+                f"{absenteeism_meta.get('potential_left_prediction_count', 0)}"
+            )
+
+            ws_abs["A8"] = "CATEGORY SUMMARY"
+            ws_abs["A8"].font = Font(bold=True, color="FFFFFF")
+            ws_abs["A8"].fill = PatternFill("solid", fgColor="4472C4")
+            ws_abs["A9"] = "Category"
+            ws_abs["B9"] = "Employee Count"
+            for cell in ws_abs[9][:2]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="5B9BD5")
+            for row_num, row in enumerate(absenteeism_summary.itertuples(index=False), start=10):
+                ws_abs.cell(row=row_num, column=1, value=row[0])
+                ws_abs.cell(row=row_num, column=2, value=int(row[1]))
+
+            # Detail table starts below the category summary.
+            detail_header_row = 17
+            ws_abs.cell(detail_header_row, 1, "EMPLOYEE-WISE ABSENTEEISM DETAILS")
+            ws_abs.cell(detail_header_row, 1).font = Font(bold=True, color="FFFFFF")
+            ws_abs.cell(detail_header_row, 1).fill = PatternFill("solid", fgColor="4472C4")
+            if len(absenteeism_details.columns):
+                for col_num, column_name in enumerate(absenteeism_details.columns, start=1):
+                    cell = ws_abs.cell(detail_header_row + 1, col_num, column_name)
+                    cell.font = Font(bold=True, color="FFFFFF")
+                    cell.fill = PatternFill("solid", fgColor="5B9BD5")
+                    cell.alignment = Alignment(wrap_text=True, vertical="center")
+                for row_num, row in enumerate(absenteeism_details.itertuples(index=False, name=None),
+                                              start=detail_header_row + 2):
+                    for col_num, value in enumerate(row, start=1):
+                        if pd.isna(value):
+                            value = None
+                        cell = ws_abs.cell(row_num, col_num, value)
+                        if isinstance(value, (pd.Timestamp,)):
+                            cell.number_format = "dd-mmm-yyyy"
+                ws_abs.freeze_panes = f"A{detail_header_row + 2}"
+                ws_abs.auto_filter.ref = (
+                    f"A{detail_header_row + 1}:"
+                    f"{get_column_letter(len(absenteeism_details.columns))}"
+                    f"{detail_header_row + 1 + len(absenteeism_details)}"
+                )
+            else:
+                ws_abs.cell(detail_header_row + 1, 1, "No employees currently meet the absenteeism criteria.")
+
+            # Category count chart.
+            chart = BarChart()
+            chart.type = "bar"
+            chart.style = 10
+            chart.title = "Employees by Absenteeism Category"
+            chart.y_axis.title = "Category"
+            chart.x_axis.title = "Employee Count"
+            chart.height = 7
+            chart.width = 13
+            if len(absenteeism_summary):
+                data = Reference(ws_abs, min_col=2, min_row=9, max_row=9 + len(absenteeism_summary))
+                cats = Reference(ws_abs, min_col=1, min_row=10, max_row=9 + len(absenteeism_summary))
+                chart.add_data(data, titles_from_data=True)
+                chart.set_categories(cats)
+                chart.dataLabels = DataLabelList()
+                chart.dataLabels.showVal = True
+                ws_abs.add_chart(chart, "D8")
+
+            # Department-wise counts by category in a compact table, plus a chart.
+            dept_start = 17
+            dept_table_col = 15
+            ws_abs.cell(dept_start, dept_table_col, "DEPARTMENT-WISE BREAKDOWN")
+            ws_abs.cell(dept_start, dept_table_col).font = Font(bold=True, color="FFFFFF")
+            ws_abs.cell(dept_start, dept_table_col).fill = PatternFill("solid", fgColor="4472C4")
+            dept_columns = ["Department", "Category", "Employee Count"]
+            for col_num, col_name in enumerate(dept_columns, start=dept_table_col):
+                cell = ws_abs.cell(dept_start + 1, col_num, col_name)
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="5B9BD5")
+            if not absenteeism_details.empty:
+                dept_breakdown = (
+                    absenteeism_details.groupby(["Department", "Category"], dropna=False)
+                    .size().reset_index(name="Employee Count")
+                    .sort_values(["Department", "Category"])
+                )
+                for row_num, row in enumerate(dept_breakdown.itertuples(index=False, name=None),
+                                              start=dept_start + 2):
+                    for col_num, value in enumerate(row, start=dept_table_col):
+                        ws_abs.cell(row_num, col_num, value)
+            else:
+                dept_breakdown = pd.DataFrame(columns=dept_columns)
+                ws_abs.cell(dept_start + 2, dept_table_col, "No data")
+
+            if not absenteeism_details.empty:
+                dept_totals = (
+                    absenteeism_details.groupby("Department", dropna=False)
+                    .size().reset_index(name="Employee Count")
+                    .sort_values("Employee Count", ascending=False)
+                    .head(12)
+                )
+                total_start = 17
+                total_col = 19
+                ws_abs.cell(total_start, total_col, "TOP DEPARTMENTS BY ABSENTEEISM")
+                ws_abs.cell(total_start, total_col).font = Font(bold=True, color="FFFFFF")
+                ws_abs.cell(total_start, total_col).fill = PatternFill("solid", fgColor="4472C4")
+                ws_abs.cell(total_start + 1, total_col, "Department")
+                ws_abs.cell(total_start + 1, total_col + 1, "Employee Count")
+                for c in (total_col, total_col + 1):
+                    ws_abs.cell(total_start + 1, c).font = Font(bold=True, color="FFFFFF")
+                    ws_abs.cell(total_start + 1, c).fill = PatternFill("solid", fgColor="5B9BD5")
+                for row_num, row in enumerate(dept_totals.itertuples(index=False, name=None),
+                                              start=total_start + 2):
+                    ws_abs.cell(row_num, total_col, row[0])
+                    ws_abs.cell(row_num, total_col + 1, int(row[1]))
+
+                dept_chart = BarChart()
+                dept_chart.type = "bar"
+                dept_chart.style = 11
+                dept_chart.title = "Top Departments by Absenteeism"
+                dept_chart.y_axis.title = "Department"
+                dept_chart.x_axis.title = "Employee Count"
+                dept_chart.height = 8
+                dept_chart.width = 14
+                dept_data = Reference(
+                    ws_abs, min_col=total_col + 1, min_row=total_start + 1,
+                    max_row=total_start + 1 + len(dept_totals)
+                )
+                dept_cats = Reference(
+                    ws_abs, min_col=total_col, min_row=total_start + 2,
+                    max_row=total_start + 1 + len(dept_totals)
+                )
+                dept_chart.add_data(dept_data, titles_from_data=True)
+                dept_chart.set_categories(dept_cats)
+                dept_chart.dataLabels = DataLabelList()
+                dept_chart.dataLabels.showVal = True
+                ws_abs.add_chart(dept_chart, "D24")
+
+            # Format all used columns and add a note about category boundaries.
+            for col_idx in range(1, max(ws_abs.max_column, 2) + 1):
+                values = [
+                    len(str(ws_abs.cell(r, col_idx).value))
+                    for r in range(1, ws_abs.max_row + 1)
+                    if ws_abs.cell(r, col_idx).value is not None
+                ]
+                ws_abs.column_dimensions[get_column_letter(col_idx)].width = min(
+                    max(max(values, default=12) + 2, 14), 42
+                )
+            ws_abs["A14"] = "Rules: 1-2 days excluded | 3-4 Major Absenteeism | 5-10 On Leave | >10 Left."
+            ws_abs["A15"] = (
+                "The three categories are mutually exclusive. Possible Left predictions are shown separately."
+            )
+            ws_abs["A14"].font = Font(italic=True, color="666666")
+            ws_abs["A15"].font = Font(italic=True, color="666666")
+
+        for sheet_name in (
+            "Attendance Summary",
+            "Unmapped Employees",
+            "Gender Analysis",
+            "Business Unit Wise",
+            "Employee Type Wise",
+            "Device ID Wise",
+            "Shift Wise Trend",
+        ):
+            worksheet = writer.book[sheet_name]
+            worksheet.freeze_panes = "A2"
+            worksheet.auto_filter.ref = worksheet.dimensions
+
+            for column_cells in worksheet.columns:
+                max_length = max(
+                    (len(str(cell.value)) if cell.value is not None else 0)
+                    for cell in column_cells
+                )
+                worksheet.column_dimensions[
+                    column_cells[0].column_letter
+                ].width = min(max(max_length + 2, 16), 40)
+
+        summary_sheet = writer.book["Attendance Summary"]
+        for cell in summary_sheet[summary_sheet.max_row]:
+            cell.font = cell.font.copy(bold=True)
+
+        gender_sheet = writer.book["Gender Analysis"]
+        for cell in gender_sheet[1]:
+            cell.font = cell.font.copy(bold=True)
+
+
+        for sheet_name in ("Business Unit Wise", "Employee Type Wise", "Device ID Wise"):
+            worksheet = writer.book[sheet_name]
+            for cell in worksheet[1]:
+                cell.font = cell.font.copy(bold=True)
+            for cell in worksheet[worksheet.max_row]:
+                cell.font = cell.font.copy(bold=True)
+
+        # The gender report covers employees mapped to the HROne master.
+        # Unmapped attendance IDs remain in the existing Unmapped Employees sheet.
+        note_row = gender_sheet.max_row + 2
+        gender_sheet.cell(
+            row=note_row,
+            column=1,
+            value="Note: Gender totals include mapped employees only. Unmapped attendance IDs are listed separately."
+        )
+
+        # Embed Matplotlib charts directly in the same workbook.
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            from openpyxl.drawing.image import Image as XLImage
+
+            chart_dir = OUTPUT_DIR / "_attendance_chart_temp"
+            chart_dir.mkdir(parents=True, exist_ok=True)
+            gender_columns = ["Male", "Female", "Unknown"]
+            overall = gender_analysis[gender_analysis["Level"] == "Overall"]
+            dept = gender_analysis[gender_analysis["Level"] == "Department"]
+            subdept = gender_analysis[gender_analysis["Level"] == "Subdepartment"]
+
+            chart_paths = []
+
+            # 1. Overall gender distribution.
+            fig, ax = plt.subplots(figsize=(7, 4))
+            if not overall.empty and int(overall.iloc[0][gender_columns].sum()) > 0:
+                vals = [int(overall.iloc[0][g]) for g in gender_columns]
+                labels = [g for g, v in zip(gender_columns, vals) if v > 0]
+                vals = [v for v in vals if v > 0]
+                ax.pie(vals, labels=labels, autopct="%1.1f%%", startangle=90,
+                       wedgeprops={"width": 0.42})
+                ax.set_title("Overall Gender Distribution")
+            else:
+                ax.text(0.5, 0.5, "No mapped employee data", ha="center", va="center")
+                ax.set_title("Overall Gender Distribution")
+            fig.tight_layout()
+            p = chart_dir / "overall_gender.png"
+            fig.savefig(p, dpi=150, bbox_inches="tight")
+            plt.close(fig)
+            chart_paths.append(p)
+
+            # 2. Department-wise gender distribution.
+            fig, ax = plt.subplots(figsize=(8, max(3.5, 0.45 * max(len(dept), 1))))
+            if not dept.empty:
+                left = [0] * len(dept)
+                for gender in gender_columns:
+                    vals = dept[gender].astype(int).tolist()
+                    ax.barh(dept["Department"].astype(str), vals, left=left, label=gender)
+                    left = [a + b for a, b in zip(left, vals)]
+                ax.set_title("Department-wise Gender Distribution")
+                ax.set_xlabel("Employee Count")
+                ax.legend()
+            else:
+                ax.text(0.5, 0.5, "No department data", ha="center", va="center")
+            fig.tight_layout()
+            p = chart_dir / "department_gender.png"
+            fig.savefig(p, dpi=150, bbox_inches="tight")
+            plt.close(fig)
+            chart_paths.append(p)
+
+            # 3. Subdepartment-wise gender distribution.
+            fig, ax = plt.subplots(figsize=(9, max(4, 0.35 * max(len(subdept), 1))))
+            if not subdept.empty:
+                labels = subdept["Department"].astype(str) + " / " + subdept["Sub department"].astype(str)
+                left = [0] * len(subdept)
+                for gender in gender_columns:
+                    vals = subdept[gender].astype(int).tolist()
+                    ax.barh(labels, vals, left=left, label=gender)
+                    left = [a + b for a, b in zip(left, vals)]
+                ax.set_title("Subdepartment-wise Gender Distribution")
+                ax.set_xlabel("Employee Count")
+                ax.legend()
+            else:
+                ax.text(0.5, 0.5, "No subdepartment data", ha="center", va="center")
+            fig.tight_layout()
+            p = chart_dir / "subdepartment_gender.png"
+            fig.savefig(p, dpi=150, bbox_inches="tight")
+            plt.close(fig)
+            chart_paths.append(p)
+
+            # 4. Department-wise total mapped attendance.
+            fig, ax = plt.subplots(figsize=(8, max(3.5, 0.45 * max(len(dept), 1))))
+            if not dept.empty:
+                ax.barh(dept["Department"].astype(str), dept["Total Count"].astype(int))
+                ax.set_title("Department-wise Attendance Count")
+                ax.set_xlabel("Employee Count")
+            else:
+                ax.text(0.5, 0.5, "No department data", ha="center", va="center")
+            fig.tight_layout()
+            p = chart_dir / "department_total.png"
+            fig.savefig(p, dpi=150, bbox_inches="tight")
+            plt.close(fig)
+            chart_paths.append(p)
+
+            # Place charts below the gender analysis table in a two-column layout.
+            image_anchors = ["A{}".format(note_row + 3), "K{}".format(note_row + 3),
+                             "A{}".format(note_row + 25), "K{}".format(note_row + 25)]
+            for chart_path, anchor in zip(chart_paths, image_anchors):
+                image = XLImage(str(chart_path))
+                image.width = 520
+                image.height = 300
+                gender_sheet.add_image(image, anchor)
+
+        except Exception:
+            logging.exception("Could not create/embed Matplotlib attendance charts.")
+            raise
+
+    logging.info(
+        "Report saved: %s | %s shift | %s to %s",
+        output_path, shift, start_dt, end_dt,
+    )
+    return output_path
+
