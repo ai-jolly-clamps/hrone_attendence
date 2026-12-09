@@ -738,7 +738,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         trend_sheet = writer.book.create_sheet("Shift Wise Trend")
         trend_sheet.append(["Date", "Day Shift", "Night Shift"])
         for row in shift_trend_data.itertuples(index=False, name=None):
-            trend_sheet.append([row[0], row[1], row[2]])
+            trend_sheet.append(None if pd.isna(value) else value for value in row[:3])
         for cell in trend_sheet[1]:
             cell.font = cell.font.copy(bold=True)
         trend_sheet.freeze_panes = "A2"
@@ -1106,6 +1106,31 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         except Exception:
             logging.exception("Could not create/embed Matplotlib attendance charts.")
             raise
+
+        # Reorder worksheets only; do not modify any report data, formatting,
+        # chart placement, calculations, or worksheet contents.
+        preferred_sheet_order = [
+            "Attendance Summary",
+            "Gender Analysis",
+            "Absenteeism",
+            "Shift Wise Trend",
+            "Unmapped Employees",
+            "Business Unit Wise",
+            "Employee Type Wise",
+            "Device ID Wise",
+            "Mapped IDs",
+        ]
+        existing_sheets = {sheet.title: sheet for sheet in writer.book.worksheets}
+        ordered_sheets = [
+            existing_sheets[name]
+            for name in preferred_sheet_order
+            if name in existing_sheets
+        ]
+        ordered_sheets.extend(
+            sheet for sheet in writer.book.worksheets
+            if sheet.title not in preferred_sheet_order
+        )
+        writer.book._sheets = ordered_sheets
 
     logging.info(
         "Report saved: %s | %s shift | %s to %s",
