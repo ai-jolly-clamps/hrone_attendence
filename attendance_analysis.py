@@ -1107,6 +1107,31 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             logging.exception("Could not create/embed Matplotlib attendance charts.")
             raise
 
+        # Reorder worksheets only; do not modify any report data, formatting,
+        # chart placement, calculations, or worksheet contents.
+        preferred_sheet_order = [
+            "Attendance Summary",
+            "Gender Analysis",
+            "Absenteeism",
+            "Shift Wise Trend",
+            "Unmapped Employees",
+            "Business Unit Wise",
+            "Employee Type Wise",
+            "Device ID Wise",
+            "Mapped IDs",
+        ]
+        existing_sheets = {sheet.title: sheet for sheet in writer.book.worksheets}
+        ordered_sheets = [
+            existing_sheets[name]
+            for name in preferred_sheet_order
+            if name in existing_sheets
+        ]
+        ordered_sheets.extend(
+            sheet for sheet in writer.book.worksheets
+            if sheet.title not in preferred_sheet_order
+        )
+        writer.book._sheets = ordered_sheets
+
     logging.info(
         "Report saved: %s | %s shift | %s to %s",
         output_path, shift, start_dt, end_dt,

@@ -5,4 +5,5 @@ attendance_data/
 script.sql
 attendance_reports/
 a.py
+__pycache__/
 
