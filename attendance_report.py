@@ -7,7 +7,7 @@ Night shift: 18:30 to 03:00 next day
 Run examples:
     python attendance_report.py --shift day
     python attendance_report.py --shift night
-    python attendance_report.py --shift day --shift-date 2026-12-07
+    python attendance_report.py --shift day --shift-date 2026-12-10
 
 Install:
     pip install -r requirements.txt
@@ -45,7 +45,7 @@ DATA_DIR = Path(os.getenv("ATTENDANCE_DATA_DIR", BASE_DIR / "attendance_data"))
 PERMANENT_DIR = DATA_DIR / "permanent"
 ORIGINAL_DIR = DATA_DIR / "original"
 FILTERED_DIR = DATA_DIR / "filtered"
-SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", r"D:\hrone_attendence\attendence_count"))
+SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", str(BASE_DIR / "attendence_count")))
 STATE_DIR = DATA_DIR / "email_success"
 
 for folder in (PERMANENT_DIR, ORIGINAL_DIR, FILTERED_DIR, STATE_DIR):
@@ -54,12 +54,24 @@ for folder in (PERMANENT_DIR, ORIGINAL_DIR, FILTERED_DIR, STATE_DIR):
 PERMANENT_DAY_FILE = PERMANENT_DIR / "day_attendence.xlsx"
 LOG_DIR = BASE_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
+LOG_FILE = LOG_DIR / "attendance_report.log"
+try:
+    logging.basicConfig(
+        filename=LOG_FILE,
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        encoding="utf-8",
+        force=True
+    )
+except PermissionError:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s | %(levelname)s | %(message)s",
+        force=True
+    )
+    print(f"WARNING: Cannot write to log file: {LOG_FILE}")
 
-logging.basicConfig(
-    filename=LOG_DIR / "attendance_report.log",
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-)
+
 console = logging.StreamHandler(sys.stdout)
 console.setLevel(logging.INFO)
 logging.getLogger().addHandler(console)
