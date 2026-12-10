@@ -27,7 +27,9 @@ from dotenv import load_dotenv
 
 
 BASE_DIR = Path(__file__).resolve().parent
+print("Base directory:", BASE_DIR)
 load_dotenv(BASE_DIR / ".env")
+
 
 # Load .env before importing modules that initialize output/state directories.
 from attendance_analysis import (
@@ -45,7 +47,8 @@ DATA_DIR = Path(os.getenv("ATTENDANCE_DATA_DIR", BASE_DIR / "attendance_data"))
 PERMANENT_DIR = DATA_DIR / "permanent"
 ORIGINAL_DIR = DATA_DIR / "original"
 FILTERED_DIR = DATA_DIR / "filtered"
-SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", r"D:\hrone_attendence\attendence_count"))
+SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", str(BASE_DIR / "attendence_count")))
+print("Shift count directory:", SHIFT_COUNT_DIR)
 STATE_DIR = DATA_DIR / "email_success"
 
 for folder in (PERMANENT_DIR, ORIGINAL_DIR, FILTERED_DIR, STATE_DIR):
