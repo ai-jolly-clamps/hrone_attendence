@@ -260,7 +260,7 @@ def build_report(filtered_codes, master, mapped_ids):
         ignore_index=True,
     )
 
-    mapped_count = grand_total
+    mapped_count = grand_total - unmapped_count
     gender_analysis = build_gender_analysis(report_data)
     return summary, unmapped_ids, unmapped_count, mapped_count, grand_total, gender_analysis
 

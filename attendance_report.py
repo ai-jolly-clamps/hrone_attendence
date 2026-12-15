@@ -7,7 +7,7 @@ Night shift: 18:30 to 03:00 next day
 Run examples:
     python attendance_report.py --shift day
     python attendance_report.py --shift night
-    python attendance_report.py --shift day --shift-date 2026-12-10
+    python attendance_report.py --shift night --shift-date 2026-12-14
 
 Install:
     pip install -r requirements.txt
