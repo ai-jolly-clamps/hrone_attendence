@@ -27,12 +27,15 @@ from dotenv import load_dotenv
 
 
 BASE_DIR = Path(__file__).resolve().parent
+
 load_dotenv(BASE_DIR / ".env")
+
 
 # Load .env before importing modules that initialize output/state directories.
 from attendance_analysis import (
     load_employee_master, build_report, build_mapped_ids, write_excel_report,
     build_shift_wise_trend, write_shift_trend_workbook,
+    build_shift_attendance_metrics,
 )
 from attendance_absenteeism import build_absenteeism_report
 from attendance_email import send_email, success_marker, maybe_cleanup_previous_month
@@ -45,7 +48,7 @@ DATA_DIR = Path(os.getenv("ATTENDANCE_DATA_DIR", BASE_DIR / "attendance_data"))
 PERMANENT_DIR = DATA_DIR / "permanent"
 ORIGINAL_DIR = DATA_DIR / "original"
 FILTERED_DIR = DATA_DIR / "filtered"
-SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", str(BASE_DIR / "attendence_count")))
+SHIFT_COUNT_DIR = Path(os.getenv("SHIFT_COUNT_DIR", r"D:\hrone_attendence\attendence_count"))
 STATE_DIR = DATA_DIR / "email_success"
 
 for folder in (PERMANENT_DIR, ORIGINAL_DIR, FILTERED_DIR, STATE_DIR):
@@ -334,6 +337,11 @@ def main():
     )
     trend_report_path = write_shift_trend_workbook(shift_trend_data, shift_date)
 
+    # 5a. Build daily/weekly/monthly percentage metrics for this shift only.
+    attendance_metrics_daily, attendance_metrics_averages = build_shift_attendance_metrics(
+        args.shift, shift_date, mapped_ids, unmapped_ids, filtered_codes
+    )
+
     # 6. Generate the same daily workbook with the shift-wise trend graph.
     report_path = write_excel_report(
         args.shift, shift_date, start_dt, end_dt,
@@ -343,6 +351,8 @@ def main():
         absenteeism_meta=absenteeism_meta,
         mapped_ids=mapped_ids,
         shift_trend_data=shift_trend_data,
+        attendance_metrics_daily=attendance_metrics_daily,
+        attendance_metrics_averages=attendance_metrics_averages,
     )
 
     # 7. Email report. Mark success only after SMTP confirms send_message.
