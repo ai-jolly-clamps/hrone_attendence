@@ -4,3 +4,4 @@ pyodbc>=5.0
 python-dotenv>=1.0
 xlrd>=2.0
 matplotlib>=3.7
+playwright>=1.45,<2

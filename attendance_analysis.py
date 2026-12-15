@@ -260,7 +260,8 @@ def build_report(filtered_codes, master, mapped_ids):
         ignore_index=True,
     )
 
-    mapped_count = grand_total
+    mapped_count = grand_total - unmapped_count
+
     gender_analysis = build_gender_analysis(report_data)
     return summary, unmapped_ids, unmapped_count, mapped_count, grand_total, gender_analysis
 
@@ -680,7 +681,93 @@ def write_shift_trend_workbook(shift_trend_data, shift_date):
     return output_path
 
 
-def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_ids, gender_analysis, absenteeism_details=None, absenteeism_summary=None, absenteeism_meta=None, mapped_ids=None, shift_trend_data=None):
+
+def build_shift_attendance_metrics(shift, shift_date, mapped_ids, unmapped_ids, filtered_codes):
+    """Build shift-specific daily, weekly and monthly mapping/presence percentages."""
+    from datetime import timedelta
+
+    data_dir = Path(os.getenv("ATTENDANCE_DATA_DIR", BASE_DIR / "attendance_data"))
+    filtered_dir = data_dir / "filtered"
+    reports_dir = Path(os.getenv("OUTPUT_DIR", BASE_DIR / "attendence_count"))
+    snapshot_path = BASE_DIR / "master_data" / "Basic_details.xls"
+    if not snapshot_path.exists():
+        raise FileNotFoundError(f"Staff snapshot Excel file not found: {snapshot_path}")
+
+    # Count all data rows (header excluded), as confirmed for the HR One total.
+    hr_one_total = int(len(pd.read_excel(snapshot_path)))
+
+    def count_unique(frame):
+        if frame is None or frame.empty or "EmpCode" not in frame.columns:
+            return 0
+        codes = frame["EmpCode"].astype("string").str.strip()
+        return int(codes[codes.notna() & codes.ne("")].nunique())
+
+    current = {
+        "Mapped Employees": count_unique(mapped_ids),
+        "Unmapped Employees": count_unique(unmapped_ids),
+        "Total Present": count_unique(filtered_codes),
+    }
+
+    def daily_record(day, is_current=False):
+        if is_current:
+            counts = current.copy()
+        else:
+            filtered_path = filtered_dir / f"{shift}_filter_{day:%Y%m%d}.xlsx"
+            report_path = reports_dir / f"{shift}_shift_attendance_{day:%Y%m%d}.xlsx"
+            if not filtered_path.exists() or not report_path.exists():
+                return None
+            filtered_frame = pd.read_excel(filtered_path, dtype={"EmpCode": "string"})
+            try:
+                mapped_frame = pd.read_excel(report_path, sheet_name="Mapped IDs", dtype={"EmpCode": "string"})
+                unmapped_frame = pd.read_excel(report_path, sheet_name="Unmapped Employees", dtype={"EmpCode": "string"})
+            except Exception:
+                return None
+            counts = {
+                "Mapped Employees": count_unique(mapped_frame),
+                "Unmapped Employees": count_unique(unmapped_frame),
+                "Total Present": count_unique(filtered_frame),
+            }
+        mapped_pct = counts["Mapped Employees"] / hr_one_total if hr_one_total else 0
+        unmapped_pct = counts["Unmapped Employees"] / counts["Total Present"] if counts["Total Present"] else 0
+        return {
+            "Date": day,
+            **counts,
+            "HR One Total": hr_one_total,
+            "Present %": mapped_pct,
+            "Absent %": 1 - mapped_pct,
+            "Unmapped %": unmapped_pct,
+            "Mapped %": 1 - unmapped_pct,
+        }
+
+    # Collect the current month to date; historical values are read only from
+    # this same shift's filtered file and matching daily workbook.
+    month_start = shift_date.replace(day=1)
+    daily_rows = []
+    day = month_start
+    while day <= shift_date:
+        if day.weekday() != 6:
+            row = daily_record(day, is_current=(day == shift_date))
+            if row is not None:
+                daily_rows.append(row)
+        day += timedelta(days=1)
+
+    daily_df = pd.DataFrame(daily_rows)
+    if daily_df.empty:
+        daily_df = pd.DataFrame(columns=["Date", "Mapped Employees", "Unmapped Employees", "Total Present", "HR One Total", "Present %", "Absent %", "Unmapped %", "Mapped %"])
+
+    week_start = shift_date - timedelta(days=shift_date.weekday())
+    week_df = daily_df[(daily_df["Date"] >= week_start) & (daily_df["Date"] <= shift_date)] if not daily_df.empty else daily_df
+    pct_columns = ["Present %", "Absent %", "Unmapped %", "Mapped %"]
+    averages = []
+    for period, frame in (("Weekly Average", week_df), ("Monthly Average", daily_df)):
+        row = {"Period": period, "Days Included": int(len(frame))}
+        for column in pct_columns:
+            row[column] = float(frame[column].mean()) if not frame.empty else 0.0
+        averages.append(row)
+
+    return daily_df, pd.DataFrame(averages)
+
+def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_ids, gender_analysis, absenteeism_details=None, absenteeism_summary=None, absenteeism_meta=None, mapped_ids=None, shift_trend_data=None, attendance_metrics_daily=None, attendance_metrics_averages=None):
     filename = f"{shift}_shift_attendance_{shift_date:%Y%m%d}.xlsx"
     output_path = OUTPUT_DIR / filename
 
@@ -771,6 +858,49 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             line_chart.set_categories(chart_dates)
             line_chart.legend.position = "b"
             trend_sheet.add_chart(line_chart, "E2")
+
+        # Shift-specific attendance and mapping percentage sheet, placed
+        # immediately after Shift Wise Trend in workbook tab order.
+        from openpyxl.styles import Font, PatternFill
+        from openpyxl.utils import get_column_letter
+        metrics_daily = attendance_metrics_daily if attendance_metrics_daily is not None else pd.DataFrame()
+        metrics_averages = attendance_metrics_averages if attendance_metrics_averages is not None else pd.DataFrame()
+        ws_metrics = writer.book.create_sheet("Attendance Metrics")
+        ws_metrics["A1"] = f"{shift.upper()} SHIFT - ATTENDANCE & MAPPING METRICS"
+        ws_metrics["A1"].font = Font(bold=True, size=14, color="FFFFFF")
+        ws_metrics["A1"].fill = PatternFill("solid", fgColor="1F4E78")
+        ws_metrics.merge_cells(start_row=1, start_column=1, end_row=1, end_column=9)
+        ws_metrics["A3"] = "WEEKLY AND MONTHLY AVERAGE PERCENTAGES"
+        ws_metrics["A3"].font = Font(bold=True, color="FFFFFF")
+        ws_metrics["A3"].fill = PatternFill("solid", fgColor="4472C4")
+        for col_idx, name in enumerate(metrics_averages.columns, start=1):
+            cell = ws_metrics.cell(4, col_idx, name)
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="5B9BD5")
+        for row_idx, row in enumerate(metrics_averages.itertuples(index=False, name=None), start=5):
+            for col_idx, value in enumerate(row, start=1):
+                ws_metrics.cell(row_idx, col_idx, value)
+        ws_metrics["A8"] = "DAILY SHIFT METRICS"
+        ws_metrics["A8"].font = Font(bold=True, color="FFFFFF")
+        ws_metrics["A8"].fill = PatternFill("solid", fgColor="4472C4")
+        for col_idx, name in enumerate(metrics_daily.columns, start=1):
+            cell = ws_metrics.cell(9, col_idx, name)
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="5B9BD5")
+        for row_idx, row in enumerate(metrics_daily.itertuples(index=False, name=None), start=10):
+            for col_idx, value in enumerate(row, start=1):
+                ws_metrics.cell(row_idx, col_idx, value)
+        for row_idx in range(5, 7):
+            for col_idx in range(3, 7):
+                ws_metrics.cell(row_idx, col_idx).number_format = "0.00%"
+        for row_idx in range(10, ws_metrics.max_row + 1):
+            ws_metrics.cell(row_idx, 1).number_format = "dd-mmm-yyyy"
+            for col_idx in range(6, 10):
+                ws_metrics.cell(row_idx, col_idx).number_format = "0.00%"
+        ws_metrics.freeze_panes = "A10"
+        ws_metrics.auto_filter.ref = f"A9:I{max(9, ws_metrics.max_row)}"
+        for col_idx in range(1, 10):
+            ws_metrics.column_dimensions[get_column_letter(col_idx)].width = 20
 
         # Add the absenteeism worksheet only when both original shift files
         # are available and the analysis explicitly marks the report ready.
@@ -1114,6 +1244,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             "Gender Analysis",
             "Absenteeism",
             "Shift Wise Trend",
+            "Attendance Metrics",
             "Unmapped Employees",
             "Business Unit Wise",
             "Employee Type Wise",
