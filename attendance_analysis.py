@@ -1272,9 +1272,9 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         preferred_sheet_order = [
             "Departmentwise Summary",
             "Gender ratio",
-            "Absenteeism",
-            "Shift Wise Trend",
             "Absentism %",
+            "Shift Wise Trend",
+            "Absenteeism",
             "Unmapped Employees",
             "Category Wise Summary",
             "employee tracing",
