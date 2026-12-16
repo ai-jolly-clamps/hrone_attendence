@@ -1,5 +1,5 @@
 """
-HROne employee mapping, attendance summaries and gender analysis.
+HROne employee mapping, attendance summaries and Gender ratio.
 The original department/subdepartment count logic is preserved; gender metrics
 are added as supplementary columns and a separate detailed worksheet.
 """
@@ -149,7 +149,7 @@ def build_gender_analysis(mapped):
 
 def build_report(filtered_codes, master, mapped_ids):
     """
-    Build department-wise and gender-wise reports from Mapped IDs,
+    Build department-wise and gender-wise reports from employee tracing,
     while retaining the existing worker-master unmatched-ID check.
     """
     # Keep the existing unmatched employee identification logic unchanged.
@@ -188,10 +188,10 @@ def build_report(filtered_codes, master, mapped_ids):
     )
     unmapped_count = len(unmapped_ids)
 
-    # Mapped IDs is the single source for employee and grouping calculations.
+    # employee tracing is the single source for employee and grouping calculations.
     report_data = mapped_ids.copy()
     if "EmpCode" not in report_data.columns:
-        raise ValueError("Mapped IDs data must contain an EmpCode column.")
+        raise ValueError("employee tracing data must contain an EmpCode column.")
 
     report_data["EmpCode"] = report_data["EmpCode"].astype("string").str.strip()
     report_data = report_data[
@@ -236,7 +236,7 @@ def build_report(filtered_codes, master, mapped_ids):
             summary[gender_column] = 0
     summary[gender_columns] = summary[gender_columns].fillna(0).astype(int)
 
-    # Unmatched master records already occur in Mapped IDs as Unknown.
+    # Unmatched master records already occur in employee tracing as Unknown.
     # Do not append a separate Unmapped Employees row and double-count them.
     grand_total = int(report_data["EmpCode"].nunique())
     summary = pd.concat(
@@ -321,7 +321,7 @@ def build_mapped_ids(filtered_codes, master, attendance):
     excluded_staff_count = int(staff_match_mask.sum())
     ids = ids.loc[~staff_match_mask].reset_index(drop=True)
     logging.info(
-        "Staff snapshot matches excluded from Mapped IDs worksheet: %s",
+        "Staff snapshot matches excluded from employee tracing worksheet: %s",
         excluded_staff_count,
     )
 
@@ -409,7 +409,7 @@ def _device_ids_for_summary(value):
 
 def _build_dimension_summary(mapped_ids, dimension, output_name):
     """
-    Count unique employees by one Mapped IDs attribute.
+    Count unique employees by one employee tracing attribute.
     Device IDs are expanded because one employee may have multiple devices.
     """
     columns = [output_name, "Employee Count"]
@@ -510,11 +510,11 @@ def _find_shift_and_date(path, sheet):
 
 def _extract_report_grand_total(source_path):
     """Read the Total Count value from the report's Grand Total row."""
-    summary = pd.read_excel(source_path, sheet_name="Attendance Summary")
+    summary = pd.read_excel(source_path, sheet_name="Departmentwise Summary")
     required = {"Department", "Total Count"}
     if not required.issubset(summary.columns):
         raise ValueError(
-            f"Attendance Summary must contain {sorted(required)} columns: {source_path}"
+            f"Departmentwise Summary must contain {sorted(required)} columns: {source_path}"
         )
 
     department_values = (
@@ -522,7 +522,7 @@ def _extract_report_grand_total(source_path):
     )
     total_rows = summary.loc[department_values.eq("grand total"), "Total Count"]
     if total_rows.empty:
-        raise ValueError(f"Grand Total row not found in Attendance Summary: {source_path}")
+        raise ValueError(f"Grand Total row not found in Departmentwise Summary: {source_path}")
 
     value = pd.to_numeric(total_rows.iloc[-1], errors="coerce")
     if pd.isna(value):
@@ -536,7 +536,7 @@ def build_shift_wise_trend(source_dir, current_shift=None, current_date=None,
     Build date-wise Day Shift and Night Shift totals.
 
     Historical totals are read from each generated workbook's
-    Attendance Summary -> Grand Total -> Total Count. The current run's
+    Departmentwise Summary -> Grand Total -> Total Count. The current run's
     grand_total is added directly from build_report(), so the current shift
     is included even before its workbook is present in the history folder.
     """
@@ -717,7 +717,7 @@ def build_shift_attendance_metrics(shift, shift_date, mapped_ids, unmapped_ids, 
                 return None
             filtered_frame = pd.read_excel(filtered_path, dtype={"EmpCode": "string"})
             try:
-                mapped_frame = pd.read_excel(report_path, sheet_name="Mapped IDs", dtype={"EmpCode": "string"})
+                mapped_frame = pd.read_excel(report_path, sheet_name="employee tracing", dtype={"EmpCode": "string"})
                 unmapped_frame = pd.read_excel(report_path, sheet_name="Unmapped Employees", dtype={"EmpCode": "string"})
             except Exception:
                 return None
@@ -771,14 +771,14 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
     output_path = OUTPUT_DIR / filename
 
     with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
-        summary.to_excel(writer, sheet_name="Attendance Summary", index=False)
+        summary.to_excel(writer, sheet_name="Departmentwise Summary", index=False)
         unmapped_ids.to_excel(writer, sheet_name="Unmapped Employees", index=False)
-        gender_analysis.to_excel(writer, sheet_name="Gender Analysis", index=False)
+        gender_analysis.to_excel(writer, sheet_name="Gender ratio", index=False)
 
         # Additional employee-level sheet and dimension-wise summaries,
-        # all derived from the same Mapped IDs source.
+        # all derived from the same employee tracing source.
         if mapped_ids is not None:
-            mapped_ids.to_excel(writer, sheet_name="Mapped IDs", index=False)
+            mapped_ids.to_excel(writer, sheet_name="employee tracing", index=False)
 
             business_unit_summary = _build_dimension_summary(
                 mapped_ids, "Business Unit", "Business Unit"
@@ -790,17 +790,26 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
                 mapped_ids, "Deviceid", "Device ID"
             )
 
+            # Keep the three dimension-wise reports together on one worksheet.
+            # Each table starts after the previous table plus two blank columns.
+            dimension_sheet = "Category Wise Summary"
             business_unit_summary.to_excel(
-                writer, sheet_name="Business Unit Wise", index=False
+                writer, sheet_name=dimension_sheet, index=False, startrow=1, startcol=0
             )
+            employment_start_col = len(business_unit_summary.columns) + 2
             employment_type_summary.to_excel(
-                writer, sheet_name="Employee Type Wise", index=False
+                writer, sheet_name=dimension_sheet, index=False,
+                startrow=1, startcol=employment_start_col
+            )
+            device_start_col = (
+                employment_start_col + len(employment_type_summary.columns) + 2
             )
             device_id_summary.to_excel(
-                writer, sheet_name="Device ID Wise", index=False
+                writer, sheet_name=dimension_sheet, index=False,
+                startrow=1, startcol=device_start_col
             )
 
-            ws_mapped = writer.book["Mapped IDs"]
+            ws_mapped = writer.book["employee tracing"]
             ws_mapped.freeze_panes = "A2"
             ws_mapped.auto_filter.ref = ws_mapped.dimensions
             for column_cells in ws_mapped.columns:
@@ -864,7 +873,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         from openpyxl.utils import get_column_letter
         metrics_daily = attendance_metrics_daily if attendance_metrics_daily is not None else pd.DataFrame()
         metrics_averages = attendance_metrics_averages if attendance_metrics_averages is not None else pd.DataFrame()
-        ws_metrics = writer.book.create_sheet("Attendance Metrics")
+        ws_metrics = writer.book.create_sheet("Absentism %")
         ws_metrics["A1"] = f"{shift.upper()} SHIFT - ATTENDANCE & MAPPING METRICS"
         ws_metrics["A1"].font = Font(bold=True, size=14, color="FFFFFF")
         ws_metrics["A1"].fill = PatternFill("solid", fgColor="1F4E78")
@@ -1090,12 +1099,10 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             ws_abs["A15"].font = Font(italic=True, color="666666")
 
         for sheet_name in (
-            "Attendance Summary",
+            "Departmentwise Summary",
             "Unmapped Employees",
-            "Gender Analysis",
-            "Business Unit Wise",
-            "Employee Type Wise",
-            "Device ID Wise",
+            "Gender ratio",
+            "Category Wise Summary",
             "Shift Wise Trend",
         ):
             worksheet = writer.book[sheet_name]
@@ -1111,21 +1118,45 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
                     column_cells[0].column_letter
                 ].width = min(max(max_length + 2, 16), 40)
 
-        summary_sheet = writer.book["Attendance Summary"]
+        summary_sheet = writer.book["Departmentwise Summary"]
         for cell in summary_sheet[summary_sheet.max_row]:
             cell.font = cell.font.copy(bold=True)
 
-        gender_sheet = writer.book["Gender Analysis"]
+        gender_sheet = writer.book["Gender ratio"]
         for cell in gender_sheet[1]:
             cell.font = cell.font.copy(bold=True)
 
 
-        for sheet_name in ("Business Unit Wise", "Employee Type Wise", "Device ID Wise"):
-            worksheet = writer.book[sheet_name]
-            for cell in worksheet[1]:
-                cell.font = cell.font.copy(bold=True)
-            for cell in worksheet[worksheet.max_row]:
-                cell.font = cell.font.copy(bold=True)
+        # Format the title rows and headers for all three side-by-side tables.
+        dimension_sheet = writer.book["Category Wise Summary"]
+        dimension_titles = [
+            ("Business Unit Wise", 1),
+            ("Employee Type Wise", 1 + len(business_unit_summary.columns) + 2),
+            (
+                "Device ID Wise",
+                1 + len(business_unit_summary.columns) + 2
+                + len(employment_type_summary.columns) + 2,
+            ),
+        ]
+        for title, start_col in dimension_titles:
+            dimension_sheet.cell(row=1, column=start_col + 1, value=title)
+            dimension_sheet.cell(row=1, column=start_col + 1).font = Font(bold=True)
+            table_df = {
+                "Business Unit Wise": business_unit_summary,
+                "Employee Type Wise": employment_type_summary,
+                "Device ID Wise": device_id_summary,
+            }[title]
+            header_row = 2
+            for col_offset in range(len(table_df.columns)):
+                dimension_sheet.cell(
+                    row=header_row, column=start_col + col_offset + 1
+                ).font = Font(bold=True)
+            if len(table_df):
+                last_row = header_row + len(table_df)
+                for col_offset in range(len(table_df.columns)):
+                    dimension_sheet.cell(
+                        row=last_row, column=start_col + col_offset + 1
+                    ).font = Font(bold=True)
 
         # The gender report covers employees mapped to the HROne master.
         # Unmapped attendance IDs remain in the existing Unmapped Employees sheet.
@@ -1223,7 +1254,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             plt.close(fig)
             chart_paths.append(p)
 
-            # Place charts below the gender analysis table in a two-column layout.
+            # Place charts below the Gender ratio table in a two-column layout.
             image_anchors = ["A{}".format(note_row + 3), "K{}".format(note_row + 3),
                              "A{}".format(note_row + 25), "K{}".format(note_row + 25)]
             for chart_path, anchor in zip(chart_paths, image_anchors):
@@ -1239,16 +1270,14 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         # Reorder worksheets only; do not modify any report data, formatting,
         # chart placement, calculations, or worksheet contents.
         preferred_sheet_order = [
-            "Attendance Summary",
-            "Gender Analysis",
+            "Departmentwise Summary",
+            "Gender ratio",
             "Absenteeism",
             "Shift Wise Trend",
-            "Attendance Metrics",
+            "Absentism %",
             "Unmapped Employees",
-            "Business Unit Wise",
-            "Employee Type Wise",
-            "Device ID Wise",
-            "Mapped IDs",
+            "Category Wise Summary",
+            "employee tracing",
         ]
         existing_sheets = {sheet.title: sheet for sheet in writer.book.worksheets}
         ordered_sheets = [
