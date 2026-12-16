@@ -85,6 +85,35 @@ def load_employee_master():
         ]
     ]
 
+def load_reporting_sub_department():
+    """Load Employee Code -> Reporting Sub Department from Bus Stop.xlsx."""
+    file_path = Path(os.getenv(
+        "REPORTING_SUB_DEPARTMENT_FILE",
+        "master_data/Bus Stop.xlsx"
+    ))
+    if not file_path.is_absolute():
+        file_path = BASE_DIR / file_path
+
+    if not file_path.exists():
+        raise FileNotFoundError(f"Bus Stop Excel file not found: {file_path}")
+
+    details = pd.read_excel(
+        file_path,
+        sheet_name="Other details",
+        dtype="string",
+        usecols=["Employee Code", "Reporting Sub Department"]
+    )
+    details["Employee Code"] = details["Employee Code"].astype("string").str.strip()
+    details["Reporting Sub Department"] = (
+        details["Reporting Sub Department"].fillna("").astype("string").str.strip()
+    )
+    details = details[
+        details["Employee Code"].notna() & details["Employee Code"].ne("")
+    ].drop_duplicates(subset=["Employee Code"], keep="first")
+
+    return dict(zip(details["Employee Code"], details["Reporting Sub Department"]))
+
+
 def load_staff_snapshot_codes():
     """Load employee codes from the separate staff snapshot Excel file."""
     file_path = BASE_DIR / "master_data" / "Snapshot_attendence_staff.xls"
@@ -112,7 +141,24 @@ def load_staff_snapshot_codes():
 
 
 def build_gender_analysis(mapped):
-    """Build overall, department-wise and subdepartment-wise gender counts."""
+    """Build gender counts using Reporting Sub Department for subdepartment analysis."""
+    mapped = mapped.copy()
+    if "Reporting Sub Department" in mapped.columns:
+        subdepartment = mapped["Reporting Sub Department"].astype("string").str.strip()
+        missing = (
+            subdepartment.isna()
+            | subdepartment.eq("")
+            | subdepartment.str.casefold().isin(["nan", "none", "<na>"])
+        )
+        mapped["Sub department"] = subdepartment.mask(missing, "Unknown")
+    elif "Sub department" in mapped.columns:
+        subdepartment = mapped["Sub department"].astype("string").str.strip()
+        missing = (
+            subdepartment.isna()
+            | subdepartment.eq("")
+            | subdepartment.str.casefold().isin(["nan", "none", "<na>"])
+        )
+        mapped["Sub department"] = subdepartment.mask(missing, "Unknown")
     gender_columns = ["Male", "Female", "Unknown"]
     output_columns = [
         "Level", "Department", "Sub department", *gender_columns,
@@ -141,7 +187,16 @@ def build_gender_analysis(mapped):
         append_row("Overall", "All Departments", "All Subdepartments", mapped)
         for department, dept_frame in mapped.groupby("Department", dropna=False, sort=True):
             append_row("Department", str(department), "All Subdepartments", dept_frame)
-            for sub_department, sub_frame in dept_frame.groupby("Sub department", dropna=False, sort=True):
+            # Show subdepartment-level gender rows only when a reporting
+            # subdepartment is known. Unknown employees remain included in the
+            # department-level gender totals, but do not get an Unknown sub-row.
+            known_subdepartments = dept_frame[
+                dept_frame["Sub department"].astype("string").str.strip().str.casefold()
+                .ne("unknown")
+            ]
+            for sub_department, sub_frame in known_subdepartments.groupby(
+                "Sub department", dropna=False, sort=True
+            ):
                 append_row("Subdepartment", str(department), str(sub_department), sub_frame)
 
     return pd.DataFrame(rows, columns=output_columns)
@@ -197,6 +252,26 @@ def build_report(filtered_codes, master, mapped_ids):
     report_data = report_data[
         report_data["EmpCode"].notna() & report_data["EmpCode"].ne("")
     ].drop_duplicates(subset=["EmpCode"]).copy()
+
+    # Use Reporting Sub Department for all subdepartment analysis, while
+    # retaining the existing Excel output heading: "Sub department".
+    if "Reporting Sub Department" in report_data.columns:
+        analysis_subdepartment = (
+            report_data["Reporting Sub Department"]
+            .astype("string")
+            .str.strip()
+        )
+        missing_subdepartment = (
+            analysis_subdepartment.isna()
+            | analysis_subdepartment.eq("")
+            | analysis_subdepartment.str.casefold().isin(["nan", "none", "<na>"])
+        )
+        report_data["Sub department"] = analysis_subdepartment.mask(
+            missing_subdepartment, "Unknown"
+        )
+    else:
+        # Keep missing reporting classifications visible as their own category.
+        report_data["Sub department"] = "Unknown"
 
     # Existing department/subdepartment unique-employee grouping logic.
     if report_data.empty:
@@ -302,7 +377,7 @@ def build_mapped_ids(filtered_codes, master, attendance):
     """
     output_columns = [
         "EmpCode", "Employee Name", "Gender", "Department",
-        "Sub department", "Business Unit", "Employment type",
+        "Sub department", "Reporting Sub Department", "Business Unit", "Employment type",
         "Reporting manager", "LogDate", "Deviceid", "Direction",
     ]
 
@@ -338,6 +413,12 @@ def build_mapped_ids(filtered_codes, master, attendance):
         how="left",
     ).drop(columns=["Employee Code"])
 
+    # Map Reporting Sub Department by EmpCode, alongside the basic employee details.
+    reporting_sub_department = load_reporting_sub_department()
+    employee_details["Reporting Sub Department"] = (
+        employee_details["EmpCode"].astype("string").str.strip().map(reporting_sub_department)
+    )
+
     if attendance is None or attendance.empty:
         for column in ["LogDate", "Deviceid", "Direction"]:
             employee_details[column] = ""
@@ -368,7 +449,7 @@ def build_mapped_ids(filtered_codes, master, attendance):
     # Missing employee-master matches and blank master attributes are explicit.
     employee_master_columns = [
         "Employee Name", "Gender", "Department", "Sub department",
-        "Business Unit", "Employment type", "Reporting manager",
+        "Business Unit", "Employment type", "Reporting manager", "Reporting Sub Department",
     ]
     for column in employee_master_columns:
         values = employee_details[column].astype("string").str.strip()
@@ -1255,13 +1336,18 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             plt.close(fig)
             chart_paths.append(p)
 
-            # Place charts below the Gender ratio table in a two-column layout.
-            image_anchors = ["A{}".format(note_row + 3), "K{}".format(note_row + 3),
-                             "A{}".format(note_row + 25), "K{}".format(note_row + 25)]
+            # Arrange the four charts in the requested two-column layout:
+            #   Overall gender distribution       -> M2:P2 area
+            #   Subdepartment-wise distribution   -> below overall (M22)
+            #   Department-wise gender distribution -> T2:X2 area
+            #   Department-wise gender count      -> below department chart (T22)
+            # chart_paths order is: overall, department distribution,
+            # subdepartment distribution, department total count.
+            image_anchors = ["M2", "T2", "M22", "T22"]
             for chart_path, anchor in zip(chart_paths, image_anchors):
                 image = XLImage(str(chart_path))
-                image.width = 520
-                image.height = 300
+                image.width = 400
+                image.height = 260
                 gender_sheet.add_image(image, anchor)
 
         except Exception:
@@ -1273,9 +1359,9 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         preferred_sheet_order = [
             "Departmentwise Summary",
             "Gender ratio",
-            "Absenteeism",
-            "Shift Wise Trend",
             "Absentism %",
+            "Shift Wise Trend",
+            "Absenteeism",
             "Unmapped Employees",
             "Category Wise Summary",
             "employee tracing",
