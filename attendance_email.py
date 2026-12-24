@@ -46,7 +46,7 @@ def send_email(shift, shift_date, start_dt, end_dt, attachment,
     use_ssl = os.getenv("SMTP_USE_SSL", "false").lower() in ("true", "yes", "1")
 
     message = EmailMessage()
-    message["Subject"] = f"{shift.title()} Shift Attendance Report - {shift_date:%d-%b-%Y}"
+    message["Subject"] = f"{shift.title()} Shift Attendance Report - {shift_date:%d-%b-%Y} - revised"
     message["From"] = sender
     message["To"] = ", ".join(recipients)
     if cc_recipients:
@@ -87,17 +87,46 @@ Automated Attendance Reporting
                 filename=trend_attachment.name,
             )
 
-    if use_ssl:
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=30) as server:
-            server.login(smtp_username, smtp_password)
-            server.send_message(message, to_addrs=recipients + cc_recipients)
-    else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(smtp_username, smtp_password)
-            server.send_message(message, to_addrs=recipients + cc_recipients)
+    MAX_RETRIES = 3
+    SMTP_TIMEOUT = 180
+
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            print(f"Sending email: Attempt {attempt}/{MAX_RETRIES}")
+
+            if use_ssl:
+                with smtplib.SMTP_SSL(
+                    smtp_host, smtp_port, timeout=SMTP_TIMEOUT
+                ) as server:
+                    server.login(smtp_username, smtp_password)
+                    server.send_message(
+                        message,
+                        to_addrs=recipients + cc_recipients
+                    )
+            else:
+                with smtplib.SMTP(
+                    smtp_host, smtp_port, timeout=SMTP_TIMEOUT
+                ) as server:
+                    server.ehlo()
+                    server.starttls()
+                    server.ehlo()
+                    server.login(smtp_username, smtp_password)
+                    server.send_message(
+                        message,
+                        to_addrs=recipients + cc_recipients
+                    )
+
+            print("Email sent successfully.")
+            break
+
+        except (smtplib.SMTPException, OSError) as e:
+            print(f"Email sending failed: {e}")
+
+            if attempt == MAX_RETRIES:
+                raise
+
+            print("Retrying in 15 seconds...")
+            time.sleep(15)
 
     logging.info("Email sent to: %s | CC: %s", ", ".join(recipients), ", ".join(cc_recipients) or "(none)")
 
@@ -146,3 +175,4 @@ def maybe_cleanup_previous_month(shift_date):
         logging.info(
             "Monthly cleanup deferred; waiting for both first-day email markers."
         )
+
