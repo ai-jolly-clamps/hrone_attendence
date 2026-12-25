@@ -762,82 +762,152 @@ def write_shift_trend_workbook(shift_trend_data, shift_date):
 
 
 
-def build_shift_attendance_metrics(shift, shift_date, mapped_ids, unmapped_ids, filtered_codes):
-    """Build shift-specific daily, weekly and monthly mapping/presence percentages."""
+def build_shift_attendance_metrics(shift, shift_date, mapped_ids=None, unmapped_ids=None,
+                                   filtered_codes=None, sql_connection_fn=None):
+    """
+    Build day-wise (Day + Night combined) attendance metrics and HROne Unmapped
+    reports. Runs only during the night shift.
+    """
+    if str(shift).casefold() != "night":
+        return pd.DataFrame(), pd.DataFrame(), None
+
     from datetime import timedelta
 
     data_dir = Path(os.getenv("ATTENDANCE_DATA_DIR", BASE_DIR / "attendance_data"))
     filtered_dir = data_dir / "filtered"
-    reports_dir = Path(os.getenv("OUTPUT_DIR", BASE_DIR / "attendence_count"))
-    snapshot_path = BASE_DIR / "master_data" / "Basic_details.xls"
-    if not snapshot_path.exists():
-        raise FileNotFoundError(f"Staff snapshot Excel file not found: {snapshot_path}")
 
-    # Count all data rows (header excluded), as confirmed for the HR One total.
-    hr_one_total = int(len(pd.read_excel(snapshot_path)))
+    # Reuse existing loaders
+    staff_snapshot_codes = load_staff_snapshot_codes()
+    master_df = load_employee_master().copy()
+    master_df["Employee Code"] = master_df["Employee Code"].astype("string").str.strip()
+    master_lookup = master_df.set_index("Employee Code")[
+        ["Employee Name", "Department", "Reporting manager"]
+    ]
+    master_codes = set(master_lookup.index.dropna().tolist())
 
-    def count_unique(frame):
-        if frame is None or frame.empty or "EmpCode" not in frame.columns:
-            return 0
-        codes = frame["EmpCode"].astype("string").str.strip()
-        return int(codes[codes.notna() & codes.ne("")].nunique())
+    # ── Part 1 Baseline: Total Workforce from LAST MONTH in SQL ──────────────
+    this_month_start = shift_date.replace(day=1)
+    prev_month_end = this_month_start
+    prev_month_start = (this_month_start - timedelta(days=1)).replace(day=1)
 
-    current = {
-        "Mapped Employees": count_unique(mapped_ids),
-        "Unmapped Employees": count_unique(unmapped_ids),
-        "Total Present": count_unique(filtered_codes),
-    }
+    attendance_table = os.getenv("SQL_ATTENDANCE_TABLE")
+    if not attendance_table:
+        raise ValueError("Missing required setting in .env: SQL_ATTENDANCE_TABLE")
 
-    def daily_record(day, is_current=False):
-        if is_current:
-            counts = current.copy()
-        else:
-            filtered_path = filtered_dir / f"{shift}_filter_{day:%Y%m%d}.xlsx"
-            report_path = reports_dir / f"{shift}_shift_attendance_{day:%Y%m%d}.xlsx"
-            if not filtered_path.exists() or not report_path.exists():
-                return None
-            filtered_frame = pd.read_excel(filtered_path, dtype={"EmpCode": "string"})
-            try:
-                mapped_frame = pd.read_excel(report_path, sheet_name="employee tracing", dtype={"EmpCode": "string"})
-                unmapped_frame = pd.read_excel(report_path, sheet_name="Unmapped Employees", dtype={"EmpCode": "string"})
-            except Exception:
-                return None
-            counts = {
-                "Mapped Employees": count_unique(mapped_frame),
-                "Unmapped Employees": count_unique(unmapped_frame),
-                "Total Present": count_unique(filtered_frame),
-            }
-        mapped_pct = counts["Mapped Employees"] / hr_one_total if hr_one_total else 0
-        unmapped_pct = counts["Unmapped Employees"] / counts["Total Present"] if counts["Total Present"] else 0
-        return {
-            "Date": day,
-            **counts,
-            "HR One Total": hr_one_total,
-            "Present %": mapped_pct,
-            "Absent %": 1 - mapped_pct,
-            "Unmapped %": unmapped_pct,
-            "Mapped %": 1 - unmapped_pct,
-        }
+    workforce_query = f"""
+        SELECT DISTINCT EmpCode
+        FROM {attendance_table}
+        WHERE LogDate >= ? AND LogDate < ?
+          AND EmpCode IS NOT NULL
+          AND (Deviceid <> 'JCPL07_Staff' OR Deviceid IS NULL)
+    """
 
-    # Collect the current month to date; historical values are read only from
-    # this same shift's filtered file and matching daily workbook.
-    month_start = shift_date.replace(day=1)
-    daily_rows = []
-    day = month_start
-    while day <= shift_date:
-        if day.weekday() != 6:
-            row = daily_record(day, is_current=(day == shift_date))
-            if row is not None:
-                daily_rows.append(row)
-        day += timedelta(days=1)
+    if sql_connection_fn is None:
+        raise ValueError("sql_connection_fn is required to fetch Total Workforce from SQL.")
 
-    daily_df = pd.DataFrame(daily_rows)
-    if daily_df.empty:
-        daily_df = pd.DataFrame(columns=["Date", "Mapped Employees", "Unmapped Employees", "Total Present", "HR One Total", "Present %", "Absent %", "Unmapped %", "Mapped %"])
+    with sql_connection_fn() as conn:
+        wf_df = pd.read_sql_query(
+            workforce_query,
+            conn,
+            params=[prev_month_start, prev_month_end],
+        )
+
+    wf_codes = (
+        wf_df["EmpCode"].astype("string").str.strip()
+        if not wf_df.empty else pd.Series(dtype="string")
+    )
+    wf_codes = set(wf_codes[wf_codes.notna() & wf_codes.ne("")].tolist())
+    total_workforce = len(wf_codes - staff_snapshot_codes)
+
+    def load_filtered_set(day_shift, day):
+        path = filtered_dir / f"{day_shift}_filter_{day:%Y%m%d}.xlsx"
+        if not path.exists():
+            return None
+        df = pd.read_excel(path, dtype={"EmpCode": "string"})
+        if "EmpCode" not in df.columns or df.empty:
+            return set()
+        codes = df["EmpCode"].astype("string").str.strip()
+        return set(codes[codes.notna() & codes.ne("")].tolist())
+
+    def codes_to_details_df(code_set):
+        if not code_set:
+            return pd.DataFrame(
+                columns=["EmpCode", "Employee Name", "Department", "Reporting manager"]
+            )
+        rows = []
+        for code in sorted(code_set):
+            if code in master_lookup.index:
+                rec = master_lookup.loc[code]
+                rows.append({
+                    "EmpCode": code,
+                    "Employee Name": rec["Employee Name"],
+                    "Department": rec["Department"],
+                    "Reporting manager": rec["Reporting manager"],
+                })
+            else:
+                rows.append({
+                    "EmpCode": code,
+                    "Employee Name": "Unknown",
+                    "Department": "Unknown",
+                    "Reporting manager": "Unknown",
+                })
+        return pd.DataFrame(rows)
 
     week_start = shift_date - timedelta(days=shift_date.weekday())
-    week_df = daily_df[(daily_df["Date"] >= week_start) & (daily_df["Date"] <= shift_date)] if not daily_df.empty else daily_df
-    pct_columns = ["Present %", "Absent %", "Unmapped %", "Mapped %"]
+
+    daily_rows = []
+    unmapped_daily_rows = []
+    monthly_unmapped_sets = []
+    weekly_unmapped_sets = []
+
+    # Collect current month-to-date excluding Sundays (weekday() == 6)
+    day = this_month_start
+    while day <= shift_date:
+        if day.weekday() != 6:
+            day_codes = load_filtered_set("day", day)
+            night_codes = load_filtered_set("night", day)
+            if day_codes is not None and night_codes is not None:
+                combined_codes = day_codes | night_codes
+
+                # Part 1: Present & Absent % (excluding staff snapshot)
+                present_codes = combined_codes - staff_snapshot_codes
+                total_present = len(present_codes)
+                total_absent = total_workforce - total_present
+                present_pct = (total_present / total_workforce) if total_workforce else 0.0
+                absent_pct = (total_absent / total_workforce) if total_workforce else 0.0
+
+                daily_rows.append({
+                    "Date": day,
+                    "Total Workforce": total_workforce,
+                    "Total Present": total_present,
+                    "Total Absent": total_absent,
+                    "Present %": present_pct,
+                    "Absent %": absent_pct,
+                })
+
+                # Part 2: HROne Unmapped (Basic_details minus combined day+night filters)
+                hrone_unmapped_codes = master_codes - combined_codes
+                unmapped_daily_rows.append({
+                    "Date": day,
+                    "HROne Unmapped Count": len(hrone_unmapped_codes),
+                    "Employee Codes": ", ".join(sorted(hrone_unmapped_codes)),
+                })
+
+                monthly_unmapped_sets.append(hrone_unmapped_codes)
+                if week_start <= day <= shift_date:
+                    weekly_unmapped_sets.append(hrone_unmapped_codes)
+        day += timedelta(days=1)
+
+    daily_df = pd.DataFrame(
+        daily_rows,
+        columns=["Date", "Total Workforce", "Total Present", "Total Absent", "Present %", "Absent %"],
+    )
+
+    week_df = (
+        daily_df[(daily_df["Date"] >= week_start) & (daily_df["Date"] <= shift_date)]
+        if not daily_df.empty else daily_df
+    )
+    pct_columns = ["Present %", "Absent %"]
     averages = []
     for period, frame in (("Weekly Average", week_df), ("Monthly Average", daily_df)):
         row = {"Period": period, "Days Included": int(len(frame))}
@@ -845,9 +915,38 @@ def build_shift_attendance_metrics(shift, shift_date, mapped_ids, unmapped_ids, 
             row[column] = float(frame[column].mean()) if not frame.empty else 0.0
         averages.append(row)
 
-    return daily_df, pd.DataFrame(averages)
+    # Intersection across every included day (Weekly & Monthly common codes)
+    weekly_common = set.intersection(*weekly_unmapped_sets) if weekly_unmapped_sets else set()
+    monthly_common = set.intersection(*monthly_unmapped_sets) if monthly_unmapped_sets else set()
 
-def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_ids, gender_analysis, absenteeism_details=None, absenteeism_summary=None, absenteeism_meta=None, mapped_ids=None, shift_trend_data=None, attendance_metrics_daily=None, attendance_metrics_averages=None):
+    hrone_unmapped_summary = pd.DataFrame([
+        {
+            "Period": "Weekly Common",
+            "Days Included": len(weekly_unmapped_sets),
+            "Common Count": len(weekly_common),
+            "Employee Codes": ", ".join(sorted(weekly_common)),
+        },
+        {
+            "Period": "Monthly Common",
+            "Days Included": len(monthly_unmapped_sets),
+            "Common Count": len(monthly_common),
+            "Employee Codes": ", ".join(sorted(monthly_common)),
+        },
+    ])
+
+    hrone_unmapped_data = {
+        "summary": hrone_unmapped_summary,
+        "daily": pd.DataFrame(
+            unmapped_daily_rows,
+            columns=["Date", "HROne Unmapped Count", "Employee Codes"],
+        ),
+        "weekly_details": codes_to_details_df(weekly_common),
+        "monthly_details": codes_to_details_df(monthly_common),
+    }
+
+    return daily_df, pd.DataFrame(averages), hrone_unmapped_data
+
+def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_ids, gender_analysis, absenteeism_details=None, absenteeism_summary=None, absenteeism_meta=None, mapped_ids=None, shift_trend_data=None, attendance_metrics_daily=None, attendance_metrics_averages=None, hrone_unmapped_data=None):
     filename = f"{shift}_shift_attendance_{shift_date:%Y%m%d}.xlsx"
     output_path = OUTPUT_DIR / filename
 
@@ -950,15 +1049,16 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
 
         # Shift-specific attendance and mapping percentage sheet, placed
         # immediately after Shift Wise Trend in workbook tab order.
+        # Shift-specific attendance percentage sheet, placed immediately after Shift Wise Trend.
         from openpyxl.styles import Font, PatternFill
         from openpyxl.utils import get_column_letter
         metrics_daily = attendance_metrics_daily if attendance_metrics_daily is not None else pd.DataFrame()
         metrics_averages = attendance_metrics_averages if attendance_metrics_averages is not None else pd.DataFrame()
         ws_metrics = writer.book.create_sheet("Absentism %")
-        ws_metrics["A1"] = f"{shift.upper()} SHIFT - ATTENDANCE & MAPPING METRICS"
+        ws_metrics["A1"] = f"{shift.upper()} SHIFT - ATTENDANCE METRICS"
         ws_metrics["A1"].font = Font(bold=True, size=14, color="FFFFFF")
         ws_metrics["A1"].fill = PatternFill("solid", fgColor="1F4E78")
-        ws_metrics.merge_cells(start_row=1, start_column=1, end_row=1, end_column=9)
+        ws_metrics.merge_cells(start_row=1, start_column=1, end_row=1, end_column=6)
         ws_metrics["A3"] = "WEEKLY AND MONTHLY AVERAGE PERCENTAGES"
         ws_metrics["A3"].font = Font(bold=True, color="FFFFFF")
         ws_metrics["A3"].fill = PatternFill("solid", fgColor="4472C4")
@@ -969,7 +1069,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
         for row_idx, row in enumerate(metrics_averages.itertuples(index=False, name=None), start=5):
             for col_idx, value in enumerate(row, start=1):
                 ws_metrics.cell(row_idx, col_idx, value)
-        ws_metrics["A8"] = "DAILY SHIFT METRICS"
+        ws_metrics["A8"] = "DAILY ATTENDANCE METRICS"
         ws_metrics["A8"].font = Font(bold=True, color="FFFFFF")
         ws_metrics["A8"].fill = PatternFill("solid", fgColor="4472C4")
         for col_idx, name in enumerate(metrics_daily.columns, start=1):
@@ -980,16 +1080,57 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             for col_idx, value in enumerate(row, start=1):
                 ws_metrics.cell(row_idx, col_idx, value)
         for row_idx in range(5, 7):
-            for col_idx in range(3, 7):
+            for col_idx in range(3, 5):
                 ws_metrics.cell(row_idx, col_idx).number_format = "0.00%"
         for row_idx in range(10, ws_metrics.max_row + 1):
             ws_metrics.cell(row_idx, 1).number_format = "dd-mmm-yyyy"
-            for col_idx in range(6, 10):
+            for col_idx in range(5, 7):
                 ws_metrics.cell(row_idx, col_idx).number_format = "0.00%"
         ws_metrics.freeze_panes = "A10"
-        ws_metrics.auto_filter.ref = f"A9:I{max(9, ws_metrics.max_row)}"
-        for col_idx in range(1, 10):
+        ws_metrics.auto_filter.ref = f"A9:F{max(9, ws_metrics.max_row)}"
+        for col_idx in range(1, 7):
             ws_metrics.column_dimensions[get_column_letter(col_idx)].width = 20
+
+        # HROne Unmapped sheet (night-shift run only)
+        if hrone_unmapped_data:
+            ws_unm = writer.book.create_sheet("HROne Unmapped")
+            ws_unm["A1"] = "HRONE UNMAPPED EMPLOYEES REPORT"
+            ws_unm["A1"].font = Font(bold=True, size=14, color="FFFFFF")
+            ws_unm["A1"].fill = PatternFill("solid", fgColor="1F4E78")
+            ws_unm.merge_cells("A1:D1")
+
+            def write_section(start_row, title, df, date_col=False):
+                ws_unm.cell(start_row, 1, title).font = Font(bold=True, color="FFFFFF")
+                ws_unm.cell(start_row, 1).fill = PatternFill("solid", fgColor="4472C4")
+                header_row = start_row + 1
+                for col_idx, col_name in enumerate(df.columns, start=1):
+                    c = ws_unm.cell(header_row, col_idx, col_name)
+                    c.font = Font(bold=True, color="FFFFFF")
+                    c.fill = PatternFill("solid", fgColor="5B9BD5")
+                for offset, row in enumerate(df.itertuples(index=False, name=None), start=1):
+                    for col_idx, value in enumerate(row, start=1):
+                        c = ws_unm.cell(header_row + offset, col_idx, value)
+                        if date_col and col_idx == 1:
+                            c.number_format = "dd-mmm-yyyy"
+                return header_row + max(len(df), 1) + 2
+
+            next_row = write_section(
+                3, "WEEKLY & MONTHLY COMMON SUMMARY", hrone_unmapped_data["summary"]
+            )
+            next_row = write_section(
+                next_row, "DAILY HRONE UNMAPPED", hrone_unmapped_data["daily"], date_col=True
+            )
+            next_row = write_section(
+                next_row, "WEEKLY COMMON UNMAPPED EMPLOYEES", hrone_unmapped_data["weekly_details"]
+            )
+            write_section(
+                next_row, "MONTHLY COMMON UNMAPPED EMPLOYEES", hrone_unmapped_data["monthly_details"]
+            )
+
+            ws_unm.column_dimensions["A"].width = 20
+            ws_unm.column_dimensions["B"].width = 26
+            ws_unm.column_dimensions["C"].width = 24
+            ws_unm.column_dimensions["D"].width = 45
 
         # Add the absenteeism worksheet only when both original shift files
         # are available and the analysis explicitly marks the report ready.
@@ -1362,6 +1503,7 @@ def write_excel_report(shift, shift_date, start_dt, end_dt, summary, unmapped_id
             "Shift Wise Trend",
             "Absenteeism",
             "Unmapped Employees",
+            "HROne Unmapped",
             "Category Wise Summary",
             "employee tracing",
         ]

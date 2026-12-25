@@ -7,7 +7,7 @@ Night shift: 18:30 to 03:00 next day
 Run examples:
     python attendance_report.py --shift day
     python attendance_report.py --shift night
-    python attendance_report.py --shift day --shift-date 2026-12-17
+    python attendance_report.py --shift night --shift-date 2026-12-21
 
 Install:
     pip install -r requirements.txt
@@ -38,7 +38,12 @@ from attendance_analysis import (
     build_shift_attendance_metrics,
 )
 from attendance_absenteeism import build_absenteeism_report
-from attendance_email import send_email, success_marker, maybe_cleanup_previous_month
+from attendance_email import (
+    send_email,
+    send_production_subsection_emails,
+    success_marker,
+    maybe_cleanup_previous_month,
+)
 
 OUTPUT_DIR = Path(os.getenv("OUTPUT_DIR", BASE_DIR / "attendance_reports"))
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -337,10 +342,22 @@ def main():
     )
     trend_report_path = write_shift_trend_workbook(shift_trend_data, shift_date)
 
-    # 5a. Build daily/weekly/monthly percentage metrics for this shift only.
-    attendance_metrics_daily, attendance_metrics_averages = build_shift_attendance_metrics(
-        args.shift, shift_date, mapped_ids, unmapped_ids, filtered_codes
-    )
+    # 5a. Build day-wise (day + night) metrics & HROne Unmapped report during night shift only.
+    if args.shift == "night":
+        attendance_metrics_daily, attendance_metrics_averages, hrone_unmapped_data = (
+            build_shift_attendance_metrics(
+                args.shift,
+                shift_date,
+                mapped_ids,
+                unmapped_ids,
+                filtered_codes,
+                sql_connection_fn=get_sql_connection,
+            )
+        )
+    else:
+        attendance_metrics_daily, attendance_metrics_averages, hrone_unmapped_data = (
+            None, None, None
+        )
 
     # 6. Generate the same daily workbook with the shift-wise trend graph.
     report_path = write_excel_report(
@@ -353,6 +370,7 @@ def main():
         shift_trend_data=shift_trend_data,
         attendance_metrics_daily=attendance_metrics_daily,
         attendance_metrics_averages=attendance_metrics_averages,
+        hrone_unmapped_data=hrone_unmapped_data,
     )
 
     # 7. Email report. Mark success only after SMTP confirms send_message.
@@ -364,6 +382,15 @@ def main():
     success_marker(args.shift, shift_date).write_text(
         datetime.now().isoformat(timespec="seconds"), encoding="utf-8"
     )
+
+    # 7a. Send Production subsection-wise summary emails (non-blocking).
+    try:
+        send_production_subsection_emails(
+            args.shift, shift_date, start_dt, end_dt, summary
+        )
+    except Exception:
+        logging.exception("Production subsection email step failed.")
+        
 
     # 8. After both first-day and first-night emails of a new month succeed,
     # remove the previous month's original/filtered working files only.
